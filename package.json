@@ -1,0 +1,69 @@
+{
+  "name": "wildhavengames-launcher",
+  "productName": "WildHavenGames",
+  "version": "0.1.0",
+  "description": "The WildHavenGames Studio game launcher",
+  "author": "WildHavenGames Studio",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:dir": "electron-builder --win dir --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.wildhavengames.launcher",
+    "productName": "WildHavenGames",
+    "copyright": "\u00a9 WildHavenGames Studio",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "renderer/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "WildHavenGames-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "WildHavenGames",
+      "artifactName": "WildHavenGames-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "WildHavenGames-Portable.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ShadowStrider05",
+        "repo": "wildhaven-launcher",
+        "releaseType": "release"
+      }
+    ],
+    "afterPack": "build/after-pack.js"
+  }
+}

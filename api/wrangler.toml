@@ -1,0 +1,13 @@
+name = "wildhaven-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wildhaven"
+# filled in after `npx wrangler d1 create wildhaven`
+database_id = "REPLACE_WITH_DATABASE_ID"
+
+[triggers]
+crons = ["17 4 * * *"]

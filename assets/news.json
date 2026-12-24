@@ -1,0 +1,29 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "cc-osprey",
+      "game": "copper-crater",
+      "tag": "update",
+      "date": "2026-12-23",
+      "title": "The MV-22B Osprey has landed",
+      "body": "Call your side's Osprey with O or from the command map. It has tilting rotors, a walkable cabin, a ramp gun and parachutes.\n\nPickups cost 500 in Operations."
+    },
+    {
+      "id": "cc-sound",
+      "game": "copper-crater",
+      "tag": "update",
+      "date": "2026-12-23",
+      "title": "Cleaner sound in big fights",
+      "body": "Sounds no longer drop out when explosions and aircraft pile up in the same fight."
+    },
+    {
+      "id": "launcher-hello",
+      "game": null,
+      "tag": "studio",
+      "date": "2026-12-23",
+      "title": "Welcome to the WildHavenGames launcher",
+      "body": "This is the new home for WildHavenGames games. Copper Crater is here first, and more games will join the library later."
+    }
+  ]
+}

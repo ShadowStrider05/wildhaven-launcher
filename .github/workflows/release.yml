@@ -1,0 +1,50 @@
+# Builds the WildHavenGames launcher on a Windows machine in GitHub's cloud and publishes it, with nothing to do by hand.
+#
+# It runs by itself on every push to main, or press "Run workflow" on the Actions tab.
+# Each run gets a new version (major.minor from package.json, the last number counts runs), builds
+#   WildHavenGames-Setup.exe     the installer players download (it updates itself after that)
+#   WildHavenGames-Portable.exe  runs without installing
+# and publishes both as a GitHub Release. Installed launchers see the new release and update themselves.
+# Players can always download the newest installer from:
+#   https://github.com/<owner>/<repo>/releases/latest/download/WildHavenGames-Setup.exe
+
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Set this build's version
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          node -p "'Building version ' + require('./package.json').version"
+
+      - name: Build and publish
+        run: node build/build-win.js --publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "games": [
+    {
+      "id": "copper-crater",
+      "name": "Copper Crater",
+      "tagline": "Squad shooter with co-op, PvP and bots that learn",
+      "developer": "WildHavenGames Studio",
+      "tags": [
+        "FPS",
+        "Co-op",
+        "PvP",
+        "Bots"
+      ],
+      "description": "Lead your squad through Frontline, Team Deathmatch and Operations. Drive 4x4s and ammo trucks, call in the Osprey, and fight bots that learn from every match, or host an online match for friends.",
+      "cover": "covers/copper-crater.jpg",
+      "icon": "covers/copper-crater-icon.png",
+      "type": "package",
+      "versionUrl": "https://coppercrater.pages.dev/version.json",
+      "versionKey": "b",
+      "source": {
+        "github": "ShadowStrider05/copper-crater",
+        "branch": "main",
+        "path": "public"
+      },
+      "versionFile": "version.json",
+      "entry": "index.html",
+      "size": 13000000,
+      "webUrl": "https://coppercrater.pages.dev/",
+      "globals": {
+        "CC_LOBBY": "https://coppercrater-lobby.national-justice.workers.dev"
+      }
+    }
+  ]
+}

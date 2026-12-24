@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>WildHavenGames</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="titlebar">
+  <div class="brand"><img src="../assets/icon-small.png" alt=""><span>WILDHAVENGAMES</span></div>
+</header>
+<div class="shell">
+  <nav class="side">
+    <button class="nav on" data-view="library"><i class="ico lib"></i>Library</button>
+    <button class="nav" data-view="news"><i class="ico news"></i>News</button>
+    <button class="nav" data-view="updates"><i class="ico upd"></i>Updates<b class="dot" id="updDot" hidden></b></button>
+    <button class="nav" data-view="settings"><i class="ico set"></i>Settings</button>
+    <div class="grow"></div>
+    <button class="acct" id="acct"><span class="avatar" id="acctAv">?</span><span><b id="acctName">Sign in</b><small id="acctSub">Play with your WildHaven account</small></span></button>
+  </nav>
+  <main id="main">
+    <section class="view on" id="v-library"></section>
+    <section class="view" id="v-game"></section>
+    <section class="view" id="v-news"></section>
+    <section class="view" id="v-updates"></section>
+    <section class="view" id="v-settings"></section>
+  </main>
+</div>
+
+<div class="modal" id="login" hidden>
+  <div class="card">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2>WildHaven account</h2>
+    <div class="tabs" id="loginTabs">
+      <button data-tab="in" class="on">Sign in</button><button data-tab="up">Create account</button><button data-tab="guest">Play as guest</button>
+    </div>
+    <p class="note" id="acctOff" hidden>Accounts aren't switched on yet. You can play as a guest for now.</p>
+    <form id="fIn" class="pane on" data-pane="in">
+      <label>Username<input name="username" autocomplete="username" maxlength="24" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+    <form id="fUp" class="pane" data-pane="up">
+      <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_.-]{3,24}" required><small>3 to 24 letters, numbers, dots, dashes or underscores</small></label>
+      <label>Email (optional, for resetting your password later)<input name="email" type="email" autocomplete="email" maxlength="200"></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required><small>At least 8 characters</small></label>
+      <button class="btn primary" type="submit">Create account</button>
+    </form>
+    <form id="fGuest" class="pane" data-pane="guest">
+      <label>Name to show<input name="name" maxlength="24" placeholder="Guest"></label>
+      <p class="note">Guests can play every game. Signing in later keeps a name across devices.</p>
+      <button class="btn primary" type="submit">Continue as guest</button>
+    </form>
+    <p class="err" id="loginErr"></p>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

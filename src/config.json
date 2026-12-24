@@ -1,0 +1,7 @@
+{
+  "studio": "WildHavenGames Studio",
+  "apiBase": "",
+  "updateCheckMinutes": 30,
+  "catalogUrl": "https://raw.githubusercontent.com/ShadowStrider05/wildhaven-launcher/main/assets/catalog.json",
+  "newsUrl": "https://raw.githubusercontent.com/ShadowStrider05/wildhaven-launcher/main/assets/news.json"
+}

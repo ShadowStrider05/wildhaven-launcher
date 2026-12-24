@@ -1,0 +1,485 @@
+// WildHavenGames: the main process. It owns the launcher window, the game windows, installs and updates,
+// the player's sign-in and the launcher's own updates. The launcher page (renderer/) only talks to it through
+// the small, checked API in preload.js.
+
+const { app, BrowserWindow, ipcMain, shell, protocol, net, session, safeStorage, Menu, nativeTheme, nativeImage, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const fsp = fs.promises;
+const { pathToFileURL } = require('url');
+const { cleanCatalog, cleanNews, httpsUrl } = require('./catalog');
+const { Installer } = require('./installer');
+const { Api } = require('./api');
+const config = require('./config.json');
+
+const ROOT = path.join(__dirname, '..');
+const ICON = path.join(ROOT, 'assets', 'icon-512.png');
+
+// Laptops with two graphics chips: ask for the gaming GPU, not the weak built-in one
+app.commandLine.appendSwitch('force_high_performance_gpu');
+nativeTheme.themeSource = 'dark';
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'whg', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
+]);
+
+// development only: keep test runs apart from a real install
+if (!app.isPackaged && process.env.WHG_USER_DATA) app.setPath('userData', process.env.WHG_USER_DATA);
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+let win = null;                 // the launcher window
+const running = new Map();      // game id -> its BrowserWindow
+let catalog = { games: [] };
+let news = { items: [] };
+let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, gameShortcuts: true, libraryDir: null, lastBuild: {} };
+let account = null;             // { token, user } or { guest: true, user: { name } }
+let launcherUpdate = { state: 'idle' };
+let installer, api;
+
+const userFile = n => path.join(app.getPath('userData'), n);
+async function readJson(file, fallback) { try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; } }
+async function writeJson(file, obj) { const t = file + '.tmp'; await fsp.writeFile(t, JSON.stringify(obj, null, 2)); await fsp.rename(t, file); }
+const saveSettings = () => writeJson(userFile('settings.json'), settings).catch(() => {});
+const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+
+// ---------------- library and news: the bundled copy first, then the studio API's if it answers
+async function loadLibrary() {
+  catalog = cleanCatalog(await readJson(path.join(ROOT, 'assets', 'catalog.json'), {}));
+  news = cleanNews(await readJson(path.join(ROOT, 'assets', 'news.json'), {}));
+  // newest copies: the studio API if it's set up, otherwise the files in the launcher's GitHub repository,
+  // so a game or a news post added there reaches every launcher without a new launcher release
+  const getJson = async url => { const r = await net.fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const fromApi = async f => (api.enabled ? f() : Promise.reject(new Error('no api')));
+  for (const get of [() => fromApi(() => api.catalog()), () => getJson(config.catalogUrl)]) {
+    try { const c = cleanCatalog(await get()); if (c.games.length) { catalog = c; break; } } catch {}
+  }
+  for (const get of [() => fromApi(() => api.news()), () => getJson(config.newsUrl)]) {
+    try { const n = cleanNews(await get()); if (n.items.length) { news = n; break; } } catch {}
+  }
+}
+const gameById = id => catalog.games.find(g => g.id === id);
+
+// the build a web game's site is serving now (Copper Crater's version.json)
+async function webBuild(game) {
+  if (!game.versionUrl) return null;
+  try {
+    const r = await net.fetch(game.versionUrl + (game.versionUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const v = j && j[game.versionKey];
+    return v == null ? null : String(v).slice(0, 40);
+  } catch { return null; }
+}
+
+// the newest version of a game: the catalog's for a zip, the live site's version file for a GitHub game
+async function latestVersion(game) {
+  if (game.type !== 'package') return null;
+  return game.version || (await webBuild(game));
+}
+
+async function gameStatus(id) {
+  const game = gameById(id);
+  if (!game) return { state: 'missing' };
+  const latest = game.type === 'package' ? await latestVersion(game) : null;
+  const s = await installer.status(game, latest);
+  s.autoUpdate = !!settings.autoUpdateGames;
+  s.running = running.has(id);
+  if (game.type === 'web') {
+    s.build = await webBuild(game);
+    s.online = s.build != null;
+    s.lastPlayedBuild = settings.lastBuild[id] || null;
+    s.updatedSinceLastPlay = !!(s.build && s.lastPlayedBuild && s.build !== s.lastPlayedBuild);
+  }
+  return s;
+}
+
+// ---------------- the game library on disk
+const defaultLibrary = () => path.join(app.getPath('home'), 'WildHavenGames Games');
+const libraryDir = () => settings.libraryDir || defaultLibrary();
+const folderName = game => (game.name || game.id).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 60) || game.id;
+const gameIco = id => path.join(installer.dir(id), 'game.ico');
+
+// the game's own icon (.ico with one 256 px PNG inside), for its window, taskbar button and shortcuts
+async function writeGameIcon(game) {
+  try {
+    const src = game.icon || game.cover;
+    let img;
+    if (src && src.startsWith('asset:')) img = nativeImage.createFromPath(path.join(ROOT, 'assets', src.slice(6)));
+    else if (src) { const r = await net.fetch(src); if (r.ok) img = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer())); }
+    if (!img || img.isEmpty()) return null;
+    const png = img.resize({ width: 256, height: 256, quality: 'best' }).toPNG();
+    const head = Buffer.alloc(22);
+    head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(1, 4);       // icon file, one image
+    head.writeUInt8(0, 6); head.writeUInt8(0, 7); head.writeUInt8(0, 8); head.writeUInt8(0, 9); // 256x256
+    head.writeUInt16LE(1, 10); head.writeUInt16LE(32, 12); head.writeUInt32LE(png.length, 14); head.writeUInt32LE(22, 18);
+    await fsp.writeFile(gameIco(game.id), Buffer.concat([head, png]));
+    return gameIco(game.id);
+  } catch { return null; }
+}
+
+// Desktop and Start menu shortcuts that start the game straight away (Windows)
+function shortcutPaths(game) {
+  const name = folderName(game) + '.lnk';
+  return [path.join(app.getPath('desktop'), name), path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'WildHavenGames', name)];
+}
+async function makeShortcuts(game) {
+  if (process.platform !== 'win32' || !settings.gameShortcuts) return;
+  const icon = fs.existsSync(gameIco(game.id)) ? gameIco(game.id) : process.execPath;
+  for (const lnk of shortcutPaths(game)) {
+    try {
+      await fsp.mkdir(path.dirname(lnk), { recursive: true });
+      shell.writeShortcutLink(lnk, fs.existsSync(lnk) ? 'replace' : 'create', {
+        target: process.execPath, args: `--play=${game.id}`, description: `Play ${game.name}`,
+        icon, iconIndex: 0, appUserModelId: 'com.wildhavengames.game.' + game.id, cwd: path.dirname(process.execPath),
+      });
+    } catch {}
+  }
+}
+async function removeShortcuts(game) {
+  if (process.platform !== 'win32') return;
+  for (const lnk of shortcutPaths(game)) await fsp.rm(lnk, { force: true }).catch(() => {});
+}
+
+// ---------------- game windows
+function gamePartition(id) { return 'persist:game-' + id; }
+
+function lockDownSession(ses, allowOrigin) {
+  const ok = new Set(['pointerLock', 'fullscreen', 'clipboard-sanitized-write', 'keyboardLock']);
+  ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ok.has(perm)));
+  ses.setPermissionCheckHandler((_wc, perm) => ok.has(perm));
+  ses.on('will-download', e => e.preventDefault());
+  ses.__allowOrigin = allowOrigin;
+}
+
+function openExternal(url) { const u = httpsUrl(url); if (u) shell.openExternal(u); }
+
+async function play(id) {
+  const game = gameById(id);
+  if (!game) throw new Error('Unknown game');
+  if (running.has(id)) { const w = running.get(id); if (w.isMinimized()) w.restore(); w.focus(); return; }
+
+  const partition = gamePartition(id);
+  const ses = session.fromPartition(partition);
+  let startUrl, origin, globals = {};
+  if (game.type === 'web') {
+    startUrl = game.url; origin = new URL(game.url).origin;
+  } else {
+    const inst = await installer.installed(id);
+    if (!inst) throw new Error('Install the game first');
+    globals = inst.globals || {};
+    origin = `whg://${id}`;
+    startUrl = `whg://${id}/${inst.entry || 'index.html'}`;
+    if (!ses.__whg) {
+      ses.protocol.handle('whg', async req => {
+        const u = new URL(req.url);
+        if (u.host !== id) return new Response('Not found', { status: 404 });
+        // the game asks for its version file about once a minute to look for updates: use that moment to check too
+        if (u.pathname === '/' + game.versionFile) checkGameUpdate(id, 60000);
+        const file = await installer.resolve(id, u.pathname);
+        if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
+        return net.fetch(pathToFileURL(file).href);
+      });
+      ses.__whg = true;
+    }
+  }
+  lockDownSession(ses, origin);
+
+  const who = account?.user?.name || account?.user?.username || null;
+  const launcherInfo = { launcher: app.getVersion(), player: who, guest: !!account?.guest };
+  const gw = new BrowserWindow({
+    width: 1600, height: 900, minWidth: 960, minHeight: 600, show: false,
+    backgroundColor: '#000000', title: game.name, icon: fs.existsSync(gameIco(id)) ? gameIco(id) : ICON, autoHideMenuBar: true,
+    fullscreen: !!settings.fullscreen,
+    webPreferences: {
+      partition, preload: path.join(__dirname, 'game-preload.js'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
+      backgroundThrottling: false, spellcheck: false,
+      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals, launcherInfo })).toString('base64')],
+    },
+  });
+  gw.setMenu(null);
+  // on Windows the game gets its own taskbar button and icon, apart from the launcher
+  if (process.platform === 'win32' && fs.existsSync(gameIco(id))) {
+    try { gw.setAppDetails({ appId: 'com.wildhavengames.game.' + id, appIconPath: gameIco(id), relaunchCommand: `"${process.execPath}" --play=${id}`, relaunchDisplayName: game.name }); } catch {}
+  }
+  running.set(id, gw);
+  installer.inUse.add(id);
+
+  // the game stays on its own site; anything else opens in the player's normal browser
+  gw.webContents.on('will-navigate', (e, url) => { if (sameOrigin(url, origin)) return; e.preventDefault(); openExternal(url); });
+  gw.webContents.on('will-redirect', (e, url) => { if (!sameOrigin(url, origin)) { e.preventDefault(); openExternal(url); } });
+  gw.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  gw.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') { e.preventDefault(); gw.setFullScreen(!gw.isFullScreen()); }
+    else if (input.key === 'F5') { e.preventDefault(); gw.webContents.reload(); }
+    else if (!app.isPackaged && input.key === 'I' && input.control && input.shift) { gw.webContents.toggleDevTools(); }
+  });
+  gw.once('ready-to-show', () => gw.show());
+  gw.on('page-title-updated', e => e.preventDefault());
+  gw.on('closed', async () => {
+    running.delete(id);
+    installer.inUse.delete(id);
+    installer.prune(id).catch(() => {});
+    send('game:closed', id);
+    if (win && !win.isDestroyed() && !startedFromShortcut) { if (win.isMinimized()) win.restore(); win.show(); }
+    startedFromShortcut = false;
+  });
+
+  if (game.type === 'web') {
+    const b = await webBuild(game);
+    if (b) { settings.lastBuild[id] = b; saveSettings(); }
+  }
+  await gw.loadURL(startUrl).catch(err => { if (!gw.isDestroyed()) gw.loadURL('data:text/html,' + encodeURIComponent(offlinePage(game, err))); });
+  if (settings.minimizeOnPlay && win && !win.isDestroyed()) win.minimize();
+  send('game:started', id);
+}
+
+function sameOrigin(url, origin) { try { return new URL(url).origin === origin || url.startsWith(origin + '/'); } catch { return false; } }
+
+function offlinePage(game, err) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<!doctype html><meta charset="utf-8"><title>${esc(game.name)}</title><body style="background:#14130f;color:#efe8d8;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0">
+  <div style="max-width:480px;text-align:center"><h2 style="color:#e39a5f">${esc(game.name)} couldn't load</h2>
+  <p>${game.needsInternet ? 'This game needs an internet connection. Check that you are online, then press F5 to try again.' : 'Press F5 to try again.'}</p>
+  <p style="color:#b8ae98;font-size:13px">${esc(err && err.message || '')}</p></div></body>`;
+}
+
+// ---------------- installing and updating games (Steam-style: updates download by themselves)
+async function installGame(game) {
+  const r = await installer.install(game, p => send('game:progress', { id: game.id, ...p }));
+  if (!r.unchanged || !fs.existsSync(gameIco(game.id))) { await writeGameIcon(game); await makeShortcuts(game); }
+  send('game:installed', { id: game.id, version: r.version });
+  return r;
+}
+const lastCheck = new Map();
+// look for a newer version of an installed game and fetch it in the background
+async function checkGameUpdate(id, minGap = 0) {
+  const game = gameById(id);
+  if (!game || game.type !== 'package' || !settings.autoUpdateGames) return;
+  if (Date.now() - (lastCheck.get(id) || 0) < minGap || installer.busy.has(id)) return;
+  lastCheck.set(id, Date.now());
+  const inst = await installer.installed(id);
+  if (!inst) return;
+  const latest = await latestVersion(game);
+  if (latest && latest !== inst.version) await installGame(game).catch(() => {});
+}
+async function checkAllGameUpdates() { for (const g of catalog.games) await checkGameUpdate(g.id).catch(() => {}); }
+
+// ---------------- account
+async function loadAccount() {
+  try {
+    const buf = await fsp.readFile(userFile('account.bin'));
+    if (!safeStorage.isEncryptionAvailable()) return;
+    const saved = JSON.parse(safeStorage.decryptString(buf));
+    if (saved.guest) { account = { guest: true, user: { name: String(saved.name || 'Guest').slice(0, 24) } }; return; }
+    if (!saved.token) return;
+    account = { token: saved.token, user: saved.user || null };
+    try { const me = await api.me(saved.token); account.user = me.user; } catch (e) { if (e.code === 'auth') { account = null; await forgetAccount(); } }
+  } catch {}
+}
+async function saveAccount() {
+  if (!account || !safeStorage.isEncryptionAvailable()) return; // never write a sign-in to disk unencrypted
+  const data = account.guest ? { guest: true, name: account.user.name } : { token: account.token, user: account.user };
+  await fsp.writeFile(userFile('account.bin'), safeStorage.encryptString(JSON.stringify(data)));
+}
+async function forgetAccount() { await fsp.rm(userFile('account.bin'), { force: true }); }
+const publicAccount = () => (account ? { guest: !!account.guest, user: account.user } : null);
+
+// ---------------- the launcher's own updates (electron-updater; only in an installed build with a release feed)
+function setupLauncherUpdates() {
+  if (!app.isPackaged || !fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) { launcherUpdate = { state: 'not-configured' }; return null; }
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  const set = s => { launcherUpdate = s; send('launcher:update', s); };
+  autoUpdater.on('checking-for-update', () => set({ state: 'checking' }));
+  autoUpdater.on('update-not-available', () => set({ state: 'up-to-date', checkedAt: Date.now() }));
+  autoUpdater.on('update-available', i => set({ state: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', p => set({ ...launcherUpdate, state: 'downloading', percent: Math.round(p.percent) }));
+  autoUpdater.on('update-downloaded', i => set({ state: 'ready', version: i.version }));
+  autoUpdater.on('error', err => {
+    const msg = String(err && err.message || err);
+    // no release published yet (or the release page isn't public): nothing to update to
+    if (/404|Unable to find latest version|No published versions/i.test(msg)) set({ state: 'up-to-date', checkedAt: Date.now() });
+    else set({ state: 'error', message: msg.slice(0, 200) });
+  });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, Math.max(5, config.updateCheckMinutes || 30) * 60000);
+  return autoUpdater;
+}
+let autoUpdater = null;
+
+// ---------------- IPC: only the launcher window may call these
+function handle(ch, fn) {
+  ipcMain.handle(ch, async (e, ...args) => {
+    if (!win || e.sender !== win.webContents) throw new Error('Not allowed');
+    return fn(...args);
+  });
+}
+function registerIpc() {
+  handle('app:info', () => ({ version: app.getVersion(), studio: config.studio, accounts: api.enabled, platform: process.platform }));
+  handle('library:get', async () => {
+    const assetUrl = v => (v && v.startsWith('asset:') ? 'app://launcher/assets/' + v.slice(6) : v);
+    return catalog.games.filter(g => !g.hidden).map(g => ({ ...g, cover: assetUrl(g.cover), icon: assetUrl(g.icon) }));
+  });
+  handle('library:refresh', async () => { await loadLibrary(); return true; });
+  handle('news:get', () => news.items);
+  handle('game:status', id => gameStatus(String(id)));
+  handle('game:play', id => play(String(id)));
+  handle('game:install', async id => {
+    const game = gameById(String(id));
+    if (!game) throw new Error('Unknown game');
+    await installGame(game);
+    return gameStatus(game.id);
+  });
+  handle('game:cancel', id => installer.cancel(String(id)));
+  handle('game:uninstall', async id => {
+    id = String(id);
+    if (running.has(id)) throw new Error('Close the game first');
+    const game = gameById(id);
+    if (game) await removeShortcuts(game);
+    await installer.uninstall(id);
+    return gameStatus(id);
+  });
+  handle('game:show-folder', async id => { const inst = await installer.installed(String(id)); if (inst) shell.openPath(installer.dir(String(id))); });
+  handle('library:choose-folder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose where games are installed', defaultPath: libraryDir(), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return libraryDir();
+    settings.libraryDir = r.filePaths[0]; saveSettings(); return libraryDir();
+  });
+  handle('game:clear-data', async id => {
+    if (running.has(id)) throw new Error('Close the game first');
+    await session.fromPartition(gamePartition(String(id))).clearStorageData();
+    return true;
+  });
+  handle('settings:get', () => ({ fullscreen: settings.fullscreen, minimizeOnPlay: settings.minimizeOnPlay, autoUpdateGames: settings.autoUpdateGames, gameShortcuts: settings.gameShortcuts, libraryDir: libraryDir(), windows: process.platform === 'win32' }));
+  handle('settings:set', s => {
+    if (typeof s?.gameShortcuts === 'boolean') settings.gameShortcuts = s.gameShortcuts;
+    if (typeof s?.autoUpdateGames === 'boolean') { settings.autoUpdateGames = s.autoUpdateGames; if (s.autoUpdateGames) checkAllGameUpdates(); }
+    if (typeof s?.fullscreen === 'boolean') settings.fullscreen = s.fullscreen;
+    if (typeof s?.minimizeOnPlay === 'boolean') settings.minimizeOnPlay = s.minimizeOnPlay;
+    saveSettings(); return true;
+  });
+  handle('account:get', () => publicAccount());
+  handle('account:login', async (username, password) => {
+    const r = await api.login(String(username || ''), String(password || ''));
+    account = { token: r.token, user: r.user }; await saveAccount(); return publicAccount();
+  });
+  handle('account:register', async (username, password, email) => {
+    const r = await api.register(String(username || ''), String(password || ''), email ? String(email) : undefined);
+    account = { token: r.token, user: r.user }; await saveAccount(); return publicAccount();
+  });
+  handle('account:guest', async name => {
+    const n = String(name || '').trim().replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 24) || 'Guest';
+    account = { guest: true, user: { name: n } }; await saveAccount(); return publicAccount();
+  });
+  handle('account:logout', async () => {
+    if (account?.token) await api.logout(account.token).catch(() => {});
+    account = null; await forgetAccount(); return null;
+  });
+  handle('launcher:update-state', () => launcherUpdate);
+  handle('launcher:check-update', () => { autoUpdater?.checkForUpdates().catch(() => {}); return launcherUpdate; });
+  handle('launcher:install-update', () => { if (launcherUpdate.state === 'ready') autoUpdater?.quitAndInstall(false, true); });
+  handle('open:external', url => openExternal(url));
+}
+
+// ---------------- the launcher window
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 780, minWidth: 980, minHeight: 620, show: false,
+    backgroundColor: '#14130f', title: 'WildHavenGames', icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#14130f', symbolColor: '#efe8d8', height: 38 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
+  });
+  win.setMenu(null);
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://launcher/')) { e.preventDefault(); openExternal(url); } });
+  win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('before-input-event', (e, input) => {
+    if (!app.isPackaged && input.type === 'keyDown' && input.key === 'I' && input.control && input.shift) win.webContents.toggleDevTools();
+  });
+  win.once('ready-to-show', async () => {
+    const id = playArg(process.argv);
+    if (id && (await playFromShortcut(id))) { win.showInactive(); win.minimize(); return; }
+    win.show();
+  });
+  win.on('closed', () => { win = null; });
+  win.loadURL('app://launcher/renderer/index.html');
+}
+
+// a game's Desktop or Start menu shortcut starts the launcher with --play=<game id>
+let startedFromShortcut = false;
+const playArg = argv => { const a = (argv || []).find(x => /^--play=[a-z0-9-]{1,40}$/.test(x)); return a ? a.slice(7) : null; };
+async function playFromShortcut(id) {
+  const game = gameById(id);
+  if (!game) return false;
+  if (game.type === 'package' && !(await installer.installed(id))) return false; // not installed: show the launcher instead
+  startedFromShortcut = true;
+  try { await play(id); return true; } catch { startedFromShortcut = false; return false; }
+}
+app.on('second-instance', async (_e, argv) => {
+  const id = playArg(argv);
+  if (id && (await playFromShortcut(id))) return;
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+});
+app.on('window-all-closed', () => app.quit());
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  // app://launcher/... serves the launcher's own files, nothing outside them
+  protocol.handle('app', req => {
+    const u = new URL(req.url);
+    const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+    const full = path.resolve(ROOT, rel);
+    const okDir = ['renderer', 'assets'].some(d => full.startsWith(path.join(ROOT, d) + path.sep));
+    if (u.host !== 'launcher' || !okDir || !fs.existsSync(full)) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(full).href);
+  });
+  lockDownSession(session.defaultSession, 'app://launcher');
+
+  settings = { ...settings, ...(await readJson(userFile('settings.json'), {})) };
+  settings.lastBuild ||= {};
+  installer = new Installer(path.join(app.getPath('userData'), 'games'), (url, opts) => net.fetch(url, opts), { library: libraryDir, folderName });
+  api = new Api(process.env.WHG_API || config.apiBase, (url, opts) => net.fetch(url, opts));
+  registerIpc();
+  await Promise.all([loadLibrary(), loadAccount()]);
+  createWindow();
+  autoUpdater = setupLauncherUpdates();
+  for (const g of catalog.games) installer.prune(g.id).catch(() => {});
+  setTimeout(checkAllGameUpdates, 5000);
+  setInterval(checkAllGameUpdates, 10 * 60000);
+  if (!app.isPackaged && process.env.WHG_SMOKE) smoke(process.env.WHG_SMOKE);
+});
+
+// development only: open each screen, save a picture of it, and quit (npm run smoke)
+async function smoke(dir) {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  await new Promise(r => win.webContents.once('did-finish-load', r));
+  await fsp.mkdir(dir, { recursive: true });
+  const errs = [];
+  win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 3) errs.push(e.message); });
+  if (process.env.WHG_SMOKE_JS) await win.webContents.executeJavaScript(process.env.WHG_SMOKE_JS).catch(e => errs.push(String(e)));
+  for (const view of (process.env.WHG_SMOKE_VIEWS || 'library,game,news,updates,settings,login').split(',')) {
+    await win.webContents.executeJavaScript(
+      view === 'game' ? 'openGame(GAMES[0])' : view === 'login' ? "show('library'); openLogin()" : `document.querySelector('#login').hidden = true; show(${JSON.stringify(view)})`);
+    await wait(2500);
+    const img = await win.webContents.capturePage();
+    await fsp.writeFile(path.join(dir, view + '.png'), img.toPNG());
+  }
+  if (process.env.WHG_SMOKE_PLAY) {
+    await win.webContents.executeJavaScript(`whg.play(${JSON.stringify(process.env.WHG_SMOKE_PLAY)})`).catch(e => errs.push(String(e)));
+    await wait(+process.env.WHG_SMOKE_PLAY_WAIT || 15000);
+    const gw = running.get(process.env.WHG_SMOKE_PLAY);
+    if (gw) {
+      await fsp.writeFile(path.join(dir, 'game-window.png'), (await gw.webContents.capturePage()).toPNG());
+      const probe = await gw.webContents.executeJavaScript('({ href: location.href, title: document.title, whg: window.WHG || null, lobby: window.CC_LOBBY || null, build: window.CC_BUILD || null, err: document.getElementById("err")?.textContent || "" })').catch(e => String(e));
+      await fsp.writeFile(path.join(dir, 'game-probe.json'), JSON.stringify(probe, null, 2));
+    }
+  }
+  await fsp.writeFile(path.join(dir, 'errors.json'), JSON.stringify(errs, null, 2));
+  app.quit();
+}
