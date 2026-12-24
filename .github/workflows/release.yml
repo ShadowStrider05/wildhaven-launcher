@@ -13,8 +13,9 @@ name: Build and release
 on:
   push:
     branches: [main]
-    # the accounts server and the docs don't change the launcher, so they don't make a new release
-    paths-ignore: ['api/**', '**.md']
+    # the accounts server, the docs, the news (launchers fetch it from this repo) and the patch-notes job
+    # don't change the launcher, so they don't make a new release
+    paths-ignore: ['api/**', '**.md', 'assets/news.json', 'scripts/**', 'test/**', '.github/workflows/patch-notes.yml']
   workflow_dispatch:
 
 permissions:

@@ -71,6 +71,8 @@ h2.sec{font-size:22px;margin:0 0 12px;color:var(--dim);letter-spacing:.06em;text
 .post{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
 .post .top{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .post .top .t{color:var(--cu2)}
+.post ul{margin:2px 0 8px;padding-left:20px;color:var(--dim);user-select:text}.post li{margin:0 0 5px}
+.post.patch{border-left:3px solid var(--cu2)}
 .post h3{font-size:21px;margin:4px 0 6px}.post p{margin:0 0 8px;color:var(--dim);user-select:text}
 .filters{display:flex;gap:6px;margin-bottom:14px}.filters button{background:none;border:1px solid var(--line);border-radius:20px;padding:4px 12px;color:var(--dim)}
 .filters button.on{border-color:var(--cu);color:var(--ink);background:#2b251d}

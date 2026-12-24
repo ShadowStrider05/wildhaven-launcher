@@ -104,14 +104,18 @@ function cleanNews(raw) {
     items.push({
       id: str(String(n.id ?? ''), 60),
       game: typeof n.game === 'string' && ID_RE.test(n.game) ? n.game : null,
-      tag: ['update', 'studio', 'event', 'news'].includes(n.tag) ? n.tag : 'news',
+      tag: ['update', 'patch', 'studio', 'event', 'news'].includes(n.tag) ? n.tag : 'news',
       date,
+      time: typeof n.time === 'string' && !isNaN(Date.parse(n.time)) && /^\d{4}-\d{2}-\d{2}T/.test(n.time) ? new Date(n.time).toISOString() : '',
+      build: n.build == null ? '' : str(String(n.build), 40),
       title: str(n.title, 140),
       body: str(n.body, 6000),
       link: httpsUrl(n.link),
     });
   }
-  items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  // newest first: by time where a post has one (hourly patch notes), otherwise by day
+  const when = n => n.time || (n.date ? n.date + 'T00:00:00.000Z' : '');
+  items.sort((a, b) => when(b).localeCompare(when(a)));
   return { items: items.slice(0, 100) };
 }
 

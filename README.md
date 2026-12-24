@@ -18,8 +18,9 @@ launcher/
   assets/catalog.json  the games the launcher ships with
   assets/news.json     the news it ships with (used until the API is set up)
   build/               icon and the packaging hook
+  scripts/patch-notes.js  writes the hourly patch notes (run by .github/workflows/patch-notes.yml)
   api/                 the WildHaven API server (Cloudflare Worker + D1), not deployed yet
-  test/                node tests for the catalog and installer
+  test/                node tests for the catalog, installer, accounts server and patch notes
 ```
 
 ## For players
@@ -36,11 +37,53 @@ Once the launcher's GitHub repository is public, the newest installer is always 
 |---|---|---|
 | Update Copper Crater | Push to `main` of `copper-crater` with a new build number, as now | Installed launchers download the new build in the background. A game that is open switches at its next break, like the website. |
 | Add a game to the launcher | Add an entry to `assets/catalog.json` in the launcher repo and push | Every launcher shows it with an Install button within minutes (no launcher update needed) |
-| Post news or patch notes | Add an item to `assets/news.json` in the launcher repo and push | Shows in every launcher's News and Updates screens |
+| Post patch notes | Nothing: push game changes as usual | Once an hour a post lists the hour's changes in every launcher's News and Updates screens (see "Patch notes") |
+| Post news | Add an item to `assets/news.json` in the launcher repo and push | Shows in every launcher's News screen within minutes, with no launcher release |
 | Update the launcher itself | Push to `main` of the launcher repo | GitHub builds the Setup .exe on Windows, publishes it as a release, and installed launchers update themselves |
 
 The launcher build runs in `.github/workflows/release.yml` (GitHub Actions, free for public repositories).
 Press **Run workflow** on the Actions tab to build without a code change.
+
+## Patch notes
+
+`.github/workflows/patch-notes.yml` runs at 7 minutes past every hour (GitHub's clock can run it a few minutes late).
+For each game in `assets/catalog.json` with a `source.github` repository, `scripts/patch-notes.js` reads the commits
+pushed to that branch since the last patch notes and adds one post to `assets/news.json`:
+
+- tag `patch`, shown as **Patch notes** with the game, the build number (from `version.json` on the branch) and the time
+- a title (the newest change, "and N more changes") and one bullet per change, newest first, 12 at most
+- nothing is posted for an hour with no changes for players; the newest 60 patch posts per game are kept
+
+Launchers fetch news from this repository every 5 minutes while open, redraw News and Updates when a post arrives,
+and put a dot on News until the player opens it. News pushes never make a launcher release.
+The job is free on a public repository and needs no keys. Set `"patchNotes": false` on a game in the catalog to turn
+it off for that game; `"patchNotesPaths": ["lobby"]` counts changes in more folders than the game's `source.path`.
+
+How a commit becomes a line:
+
+| Commit | Line |
+|---|---|
+| Body has `Players: <line>` lines | Each one becomes a bullet, word for word (tidied). The subject is not used. |
+| Body has `Players: none` | Left out |
+| Otherwise | The first line, tidied: `fix:`/`feat(x):`/`Build 123:` prefixes, `(#12)`, file names and `->` go |
+| Subject starts with merge, revert, chore, docs, test, ci, wip, refactor, style, bump, lint, format | Left out |
+| Touches no file in the game's folder, or only stamps the build number (`index.html`/`version.json`) | Left out |
+| Same line as another this hour (a change and its build stamp) | Shown once |
+| Names a country (US, USA, Canada, Canadian, CAD, CADPAT) | Left out, since players will pick their own sides |
+
+**Convention for commit messages:** write the first line as a player would read it ("Bots find another way when
+they're blocked"), not a code note. When the first line is technical, or one commit holds several changes players
+should hear about, add one `Players:` line per change at the end of the body:
+
+```
+Rework nav grid cell snapping and area labels
+
+Players: Bots walk round walls instead of into them
+Players: Raised house floors count as floors, so bots use the doors
+```
+
+Use `Players: none` for changes players won't notice. Try it locally with `node scripts/patch-notes.js --dry-run`
+(set `GITHUB_TOKEN` for a higher GitHub rate limit).
 
 ## How games are installed
 

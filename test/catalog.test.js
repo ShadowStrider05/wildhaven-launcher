@@ -44,3 +44,15 @@ test('news is sorted newest first and links must be https', () => {
   assert.equal(n.items[1].link, null);
   assert.equal(n.items[0].tag, 'update');
 });
+
+test('patch notes keep their tag, build and time, newest first', () => {
+  const { items } = cleanNews({ items: [
+    { id: 'old', tag: 'update', date: '2026-12-23', title: 'Old' },
+    { id: 'p1', tag: 'patch', date: '2026-12-24', time: '2026-12-24T02:07:00Z', build: 17980, title: 'First' },
+    { id: 'p2', tag: 'patch', date: '2026-12-24', time: '2026-12-24T03:07:00Z', build: '17981', title: 'Second' },
+    { id: 'bad', tag: 'patch', date: '2026-12-24', time: 'soon', title: 'Bad time' },
+  ] });
+  assert.deepEqual(items.map(n => n.id), ['p2', 'p1', 'bad', 'old']);
+  assert.equal(items[0].tag, 'patch'); assert.equal(items[0].build, '17981'); assert.equal(items[0].time, '2026-12-24T03:07:00.000Z');
+  assert.equal(items[2].time, '');
+});

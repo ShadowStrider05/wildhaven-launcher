@@ -1,0 +1,52 @@
+# Hourly patch notes for the launcher's News.
+#
+# Once an hour it reads what was pushed to each game's repository (from assets/catalog.json) since the
+# last patch notes, writes one "Patch notes" post into assets/news.json and pushes it. Launchers pick
+# the post up within a few minutes, with no new launcher release. An hour with no changes for players
+# posts nothing. Free on a public repository; needs nothing set up.
+#
+# Run it now from the Actions tab with "Run workflow". How commit messages become lines: README.md, "Patch notes".
+
+name: Patch notes
+
+on:
+  schedule:
+    - cron: '7 * * * *'   # 7 minutes past every hour (UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: patch-notes
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Write patch notes
+        run: node scripts/patch-notes.js
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # a push made with this workflow's own token never starts other workflows, so this makes no launcher release
+      - name: Push the post
+        run: |
+          git add assets/news.json
+          if git diff --cached --quiet; then echo "Nothing new for players this hour."; exit 0; fi
+          git config user.name "WildHavenGames patch notes"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -F .patch-notes-msg
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && exit 0
+            sleep $((i * 5)); git pull -q --rebase origin main
+          done
+          exit 1

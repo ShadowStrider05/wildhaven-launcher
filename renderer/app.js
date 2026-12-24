@@ -18,6 +18,8 @@ const el = (tag, props = {}, ...kids) => {
 };
 const bg = url => (url ? { backgroundImage: `url("${String(url).replace(/["\\]/g, '')}")` } : {});
 const fmtDate = d => { if (!d) return ''; const x = new Date(d + 'T12:00:00'); return isNaN(x) ? d : x.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
+const fmtWhen = n => { if (!n.time) return fmtDate(n.date); const x = new Date(n.time); return isNaN(x) ? fmtDate(n.date) : x.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+const TAGS = { update: 'Update', patch: 'Patch notes', studio: 'Studio', event: 'Event', news: 'News' };
 const fmtSize = b => (!b ? '' : b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + ' MB');
 
 let INFO = {}, GAMES = [], NEWS = [], ACCOUNT = null, current = null, newsFilter = 'all';
@@ -30,7 +32,7 @@ function show(view) {
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === view || (view === 'game' && b.dataset.view === 'library')));
   $('#main').scrollTop = 0;
   if (view === 'library') renderLibrary();
-  if (view === 'news') renderNews();
+  if (view === 'news') { renderNews(); markNewsSeen(); }
   if (view === 'updates') renderUpdates();
   if (view === 'settings') renderSettings();
 }
@@ -176,19 +178,39 @@ async function uninstall(game) {
 }
 
 // ---------------- news
+// a dot on News when posts arrive that this player hasn't seen
+const newsKey = n => n.time || n.date || '';
+function newsDot() {
+  const seen = localStorage.getItem('newsSeen') || '';
+  const newest = NEWS.reduce((m, n) => (newsKey(n) > m ? newsKey(n) : m), '');
+  if (!seen && newest) localStorage.setItem('newsSeen', newest); // first start: nothing is "new"
+  $('#newsDot').hidden = !seen || !(newest > seen) || $('#v-news').classList.contains('on');
+}
+function markNewsSeen() {
+  const newest = NEWS.reduce((m, n) => (newsKey(n) > m ? newsKey(n) : m), '');
+  if (newest) localStorage.setItem('newsSeen', newest);
+  $('#newsDot').hidden = true;
+}
 function postEl(n) {
   const g = GAMES.find(x => x.id === n.game);
-  return el('article', { class: 'post' },
-    el('div', { class: 'top' }, el('span', { class: 't', text: n.tag === 'update' ? 'Update' : n.tag === 'studio' ? 'Studio' : n.tag === 'event' ? 'Event' : 'News' }),
-      g ? el('span', { text: g.name }) : null, el('span', { text: fmtDate(n.date) })),
+  // paragraphs, and "• " lines as a list (hourly patch notes are a list of changes)
+  const parts = [];
+  for (const par of n.body.split(/\n\s*\n/)) {
+    const m = par.match(/^\s*[•*-]\s+(.*)$/s);
+    if (m) { const last = parts[parts.length - 1]; const li = el('li', { text: m[1].trim() }); if (last && last.tagName === 'UL') last.append(li); else parts.push(el('ul', {}, li)); }
+    else if (par.trim()) parts.push(el('p', { text: par }));
+  }
+  return el('article', { class: 'post' + (n.tag === 'patch' ? ' patch' : '') },
+    el('div', { class: 'top' }, el('span', { class: 't', text: TAGS[n.tag] || 'News' }),
+      g ? el('span', { text: g.name }) : null, n.build ? el('span', { text: 'Build ' + n.build }) : null, el('span', { text: fmtWhen(n) })),
     el('h3', { text: n.title }),
-    n.body.split(/\n\s*\n/).map(par => el('p', { text: par })),
+    parts,
     n.link ? el('button', { class: 'btn ghost', text: 'Read more', onclick: () => whg.openExternal(n.link) }) : null);
 }
 function renderNews() {
   const v = $('#v-news');
   v.replaceChildren(el('div', { class: 'vhead' }, el('div', {}, el('h1', { text: 'News' }), el('p', { text: 'From WildHavenGames Studio' }))));
-  const opts = [['all', 'All'], ['update', 'Updates'], ...GAMES.map(g => [g.id, g.name]), ['studio', 'Studio']];
+  const opts = [['all', 'All'], ['patch', 'Patch notes'], ['update', 'Updates'], ...GAMES.map(g => [g.id, g.name]), ['studio', 'Studio']];
   v.append(el('div', { class: 'filters' }, opts.map(([k, label]) => el('button', { class: newsFilter === k ? 'on' : '', text: label, onclick: () => { newsFilter = k; renderNews(); } }))));
   const list = NEWS.filter(n => newsFilter === 'all' || n.tag === newsFilter || n.game === newsFilter);
   v.append(list.length ? el('div', { class: 'news' }, list.map(postEl)) : el('p', { class: 'empty', text: 'Nothing here yet.' }));
@@ -225,7 +247,7 @@ async function renderUpdates() {
     else text = 'Not installed.';
     panel.append(el('div', { class: 'row' }, el('div', { class: 'l' }, el('img', { src: g.icon || g.cover || '', alt: '' }), el('div', {}, el('b', { text: g.name }), el('div', { class: 'stat', text }))), btn));
   }
-  const notes = NEWS.filter(n => n.tag === 'update');
+  const notes = NEWS.filter(n => n.tag === 'update' || n.tag === 'patch').slice(0, 20);
   v.append(el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Patch notes' }),
     notes.length ? el('div', { class: 'news' }, notes.map(postEl)) : el('p', { class: 'empty', text: 'No patch notes yet.' }));
 }
@@ -327,10 +349,20 @@ $('#fGuest').addEventListener('submit', e => { e.preventDefault(); submit(e.targ
   drawAccount();
   $('#updDot').hidden = LUPD.state !== 'ready';
   renderLibrary();
-  // look for new builds and news now and then while the launcher is open
+  newsDot();
+  // look for new builds and news (hourly patch notes) now and then while the launcher is open
   setInterval(async () => {
     await whg.refreshLibrary().catch(() => {});
+    const before = JSON.stringify(NEWS.map(n => n.id));
     [GAMES, NEWS] = await Promise.all([whg.library(), whg.news()]);
     for (const id of areas.keys()) redraw(id);
+    if (JSON.stringify(NEWS.map(n => n.id)) !== before) {
+      const on = document.querySelector('.view.on');
+      const top = $('#main').scrollTop;
+      if (on && on.id === 'v-news') { renderNews(); markNewsSeen(); }
+      else if (on && on.id === 'v-updates') renderUpdates();
+      $('#main').scrollTop = top;
+      newsDot();
+    }
   }, 5 * 60000);
 })();
