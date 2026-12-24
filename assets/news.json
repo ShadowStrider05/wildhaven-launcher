@@ -2,6 +2,22 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612241712",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-24",
+      "time": "2026-12-24T17:12:38Z",
+      "build": "1798092000",
+      "from": "2026-12-24T04:05:30Z",
+      "title": "Loadouts: every gun on display, with a picture of each gun in your loadout, your saved loadouts and the gun list",
+      "body": "• Loadouts: every gun on display, with a picture of each gun in your loadout, your saved loadouts and the gun list",
+      "commits": [
+        "1422b2da8c76dd4295c507c1ef5eb0292d19c21b",
+        "e41154228fd70856b95f5084fc0357a146912e64",
+        "008e6be7c1b9b9ea3cd6b398229f6de5fb9a85cd"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612241005",
       "game": "copper-crater",
       "tag": "patch",
