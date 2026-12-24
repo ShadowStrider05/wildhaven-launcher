@@ -1,5 +1,5 @@
 // Runs before a game's own scripts. It hands the game a few things and nothing else:
-//   window.WHG          { launcher, player, guest, cache, prebake }
+//   window.WHG          { isLauncher, launcherVersion, player, guest, pc, cache, prebake, keepAwake } (see README: The WHG API)
 //     cache.get(key) / cache.put(key, data)   keep ready-made data (such as built maps) in the game's install folder,
 //                                             so it doesn't have to be made again; key: letters, digits, . _ - only
 //     prebake                                 true when the launcher opened the game only to prepare that data
@@ -21,6 +21,9 @@ const KEY = /^[A-Za-z0-9._-]{1,100}$/;
 const cache = env.cache ? {
   get: key => (KEY.test(String(key)) ? ipcRenderer.invoke('gamecache:get', String(key)) : Promise.resolve(null)),
   put: (key, data) => (KEY.test(String(key)) ? ipcRenderer.invoke('gamecache:put', String(key), data) : Promise.resolve(false)),
+  delete: key => (KEY.test(String(key)) ? ipcRenderer.invoke('gamecache:delete', String(key)) : Promise.resolve(false)),
+  list: () => ipcRenderer.invoke('gamecache:list'),
+  size: () => ipcRenderer.invoke('gamecache:size'),
 } : null;
 
 try {
@@ -30,6 +33,7 @@ try {
     prebake: !!env.prebake,
     prebakeDone: ok => ipcRenderer.invoke('gamecache:prebake-done', ok !== false),
     prebakeProgress: (text, k) => ipcRenderer.invoke('gamecache:prebake-progress', String(text || '').slice(0, 80), Number(k) || 0),
+    keepAwake: on => ipcRenderer.invoke('game:keep-awake', !!on),
   });
 } catch {}
 for (const [k, v] of Object.entries(env.globals || {})) {

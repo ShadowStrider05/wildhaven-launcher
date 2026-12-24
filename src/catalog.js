@@ -46,7 +46,7 @@ function cleanGame(g) {
     const entry = str(g.entry, 120) || 'index.html';
     if (entry.includes('..') || entry.startsWith('/')) return null;
     // prebake: after each install or update the launcher opens the game hidden, once, to prepare data such as built maps
-    const common = { type: 'package', entry, size: Number.isFinite(+g.size) ? +g.size : 0, globals: cleanGlobals(g.globals), webUrl: httpsUrl(g.webUrl), prebake: g.prebake === true };
+    const common = { type: 'package', entry, size: Number.isFinite(+g.size) ? +g.size : 0, globals: cleanGlobals(g.globals), webUrl: httpsUrl(g.webUrl), prebake: g.prebake === true, prebakeMinutes: Number.isFinite(+g.prebakeMinutes) ? Math.min(180, Math.max(1, +g.prebakeMinutes)) : 20 };
     const src = g.source || {};
     if (src.github) {
       // the game's files straight from a public GitHub repository: every push the site gets, players get too.

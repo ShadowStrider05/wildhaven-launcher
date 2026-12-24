@@ -2,7 +2,8 @@
 // the player's sign-in and the launcher's own updates. The launcher page (renderer/) only talks to it through
 // the small, checked API in preload.js.
 
-const { app, BrowserWindow, ipcMain, shell, protocol, net, session, safeStorage, Menu, nativeTheme, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, protocol, net, session, safeStorage, Menu, nativeTheme, nativeImage, dialog, powerSaveBlocker } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
@@ -29,6 +30,17 @@ protocol.registerSchemesAsPrivileged([
 // development only: keep test runs apart from a real install
 if (!app.isPackaged && process.env.WHG_USER_DATA) app.setPath('userData', process.env.WHG_USER_DATA);
 
+// Settings that have to be in place before the engine starts (the rest load later)
+const bootSettings = (() => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch { return {}; } })();
+// Memory: in Electron the JavaScript object heap of a page stops at about 4 GB whatever --max-old-space-size says
+// (tested Dec 2026: the limit and the crash point stay the same), but typed arrays and SharedArrayBuffers live outside
+// it and can use far more (6 GB held in a test). Big game worlds belong in typed arrays; games read this PC's memory
+// from WHG.pc.ramGB to decide how much to use.
+const RAM_MB = Math.round(os.totalmem() / 1024 / 1024);
+// Use the graphics card even when its driver is on Chrome's blocklist, unless the player turned that off in Settings
+// (if a driver crashes with it, turning it off and restarting the launcher falls back to the safe path).
+if (bootSettings.gpuBlocklistOverride !== false) app.commandLine.appendSwitch('ignore-gpu-blocklist');
+
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win = null;                 // the launcher window
@@ -36,7 +48,7 @@ const running = new Map();      // game id -> its BrowserWindow
 const gameContents = new Map(); // webContents id -> { id, prebake } for every game window, shown or hidden
 let catalog = { games: [] };
 let news = { items: [] };
-let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, gameShortcuts: true, libraryDir: null, lastBuild: {} };
+let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, gameShortcuts: true, gpuBlocklistOverride: true, libraryDir: null, lastBuild: {} };
 let account = null;             // { token, user } or { guest: true, user: { name } }
 let launcherUpdate = { state: 'idle' };
 let installer, api;
@@ -99,6 +111,18 @@ async function gameStatus(id) {
   return s;
 }
 
+// ---------------- this PC, for games that size themselves to it (memory, processor, graphics card)
+let gpuName = null;
+async function readGpu() {
+  try {
+    const info = await app.getGPUInfo('complete');
+    const r = info?.auxAttributes?.glRenderer || '';
+    const m = /ANGLE \(([^,]*),\s*([^,(]*)/.exec(r);
+    gpuName = (m ? m[2].replace(/\s+(Direct3D|OpenGL|Vulkan|Metal).*$/i, '') : info?.gpuDevice?.find(d => d.active)?.deviceString || r || '').trim().slice(0, 120) || null;
+  } catch {}
+}
+const pcInfo = () => ({ ramGB: Math.round(RAM_MB / 1024), cpuCores: os.cpus().length, cpuModel: (os.cpus()[0]?.model || '').trim().slice(0, 120), gpu: gpuName, platform: process.platform });
+
 // ---------------- the game library on disk
 const defaultLibrary = () => path.join(app.getPath('home'), 'WildHavenGames Games');
 const libraryDir = () => settings.libraryDir || defaultLibrary();
@@ -160,7 +184,14 @@ function ensureGameProtocol(game, ses) {
     if (u.pathname === '/' + game.versionFile) checkGameUpdate(id, 60000);
     const file = await installer.resolve(id, u.pathname);
     if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(file).href);
+    // cross-origin isolated (SharedArrayBuffer, threads); credentialless still lets the page load scripts and fonts
+    // from the web (three.js, Google Fonts) without them sending special headers
+    const r = await net.fetch(pathToFileURL(file).href);
+    const h = new Headers(r.headers);
+    h.set('cross-origin-opener-policy', 'same-origin');
+    h.set('cross-origin-embedder-policy', 'credentialless');
+    h.set('cross-origin-resource-policy', 'same-origin');
+    return new Response(r.body, { status: r.status, headers: h });
   });
   ses.__whg = true;
 }
@@ -196,7 +227,7 @@ async function play(id) {
   lockDownSession(ses, origin);
 
   const who = account?.user?.name || account?.user?.username || null;
-  const launcherInfo = { launcher: app.getVersion(), player: who, guest: !!account?.guest };
+  const launcherInfo = { isLauncher: true, launcher: app.getVersion(), launcherVersion: app.getVersion(), player: who, guest: !!account?.guest, pc: pcInfo() };
   if (prebakeRuns.has(id)) prebakeRuns.get(id).cancel(); // playing now matters more than preparing ahead
   const gw = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 600, show: false,
@@ -212,7 +243,7 @@ async function play(id) {
   gw.setMenu(null);
   const wcId = gw.webContents.id;
   gameContents.set(wcId, { id, prebake: false });
-  gw.on('closed', () => gameContents.delete(wcId));
+  gw.on('closed', () => { gameContents.delete(wcId); releaseAwake(wcId); });
   // on Windows the game gets its own taskbar button and icon, apart from the launcher
   if (process.platform === 'win32' && fs.existsSync(gameIco(id))) {
     try { gw.setAppDetails({ appId: 'com.wildhavengames.game.' + id, appIconPath: gameIco(id), relaunchCommand: `"${process.execPath}" --play=${id}`, relaunchDisplayName: game.name }); } catch {}
@@ -290,7 +321,12 @@ async function checkAllGameUpdates() { for (const g of catalog.games) await chec
 // ---------------- ready-made game data (built maps and the like), kept in the game's install folder
 const cacheDir = id => path.join(installer.dir(id), 'cache');
 const CACHE_KEY = /^[A-Za-z0-9._-]{1,100}$/;
-const MAX_ENTRY = 512 * 1024 * 1024, MAX_CACHE = 4 * 1024 ** 3;
+const MAX_ENTRY = 1024 ** 3, MAX_CACHE = 8 * 1024 ** 3; // 1 GB an entry, 8 GB a game
+async function cacheSize(id) {
+  let total = 0, files = 0;
+  try { for (const n of await fsp.readdir(cacheDir(id))) { try { total += (await fsp.stat(path.join(cacheDir(id), n))).size; files++; } catch {} } } catch {}
+  return { bytes: total, files };
+}
 const needsPrebake = new Set();   // games whose data should be prepared once they're closed
 const prebakeRuns = new Map();    // game id -> { cancel }
 function gameFor(e) { return gameContents.get(e.sender.id) || null; }
@@ -311,6 +347,27 @@ ipcMain.handle('gamecache:put', async (e, key, data) => {
   await fsp.writeFile(tmp, buf); await fsp.rename(tmp, path.join(dir, key));
   return true;
 });
+ipcMain.handle('gamecache:delete', async (e, key) => {
+  const g = gameFor(e); if (!g || !CACHE_KEY.test(String(key))) return false;
+  await fsp.rm(path.join(cacheDir(g.id), key), { force: true }); return true;
+});
+ipcMain.handle('gamecache:list', async e => {
+  const g = gameFor(e); if (!g) return [];
+  const out = [];
+  try { for (const n of await fsp.readdir(cacheDir(g.id))) { if (!CACHE_KEY.test(n)) continue; try { out.push({ key: n, size: (await fsp.stat(path.join(cacheDir(g.id), n))).size }); } catch {} } } catch {}
+  return out;
+});
+ipcMain.handle('gamecache:size', async e => { const g = gameFor(e); return g ? (await cacheSize(g.id)).bytes : 0; });
+// keep the PC awake (no sleep, no throttling) while a game asks, such as while it hosts a match
+const awake = new Map(); // webContents id -> powerSaveBlocker id
+ipcMain.handle('game:keep-awake', (e, on) => {
+  const g = gameFor(e); if (!g) return false;
+  const was = awake.get(e.sender.id);
+  if (on && was == null) awake.set(e.sender.id, powerSaveBlocker.start('prevent-app-suspension'));
+  if (!on && was != null) { powerSaveBlocker.stop(was); awake.delete(e.sender.id); }
+  return !!on;
+});
+function releaseAwake(wcId) { const b = awake.get(wcId); if (b != null) { powerSaveBlocker.stop(b); awake.delete(wcId); } }
 ipcMain.handle('gamecache:prebake-progress', (e, text, k) => { const g = gameFor(e); if (g?.prebake) send('game:progress', { id: g.id, phase: 'preparing', text, done: Math.max(0, Math.min(1, k)), total: 1 }); });
 ipcMain.handle('gamecache:prebake-done', (e, ok) => { const g = gameFor(e); if (g?.prebake) prebakeRuns.get(g.id)?.finish(ok); });
 
@@ -327,7 +384,7 @@ async function prebake(game) {
     webPreferences: {
       partition, preload: path.join(__dirname, 'game-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       backgroundThrottling: false,
-      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals: inst.globals || {}, launcherInfo: { launcher: app.getVersion() }, cache: true, prebake: true })).toString('base64')],
+      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals: inst.globals || {}, launcherInfo: { isLauncher: true, launcher: app.getVersion(), launcherVersion: app.getVersion(), pc: pcInfo() }, cache: true, prebake: true })).toString('base64')],
     },
   });
   pw.webContents.setAudioMuted(true);
@@ -337,7 +394,7 @@ async function prebake(game) {
   const wcId = pw.webContents.id;
   send('game:progress', { id: game.id, phase: 'preparing', text: 'Starting', done: 0, total: 1 });
   await new Promise(resolve => {
-    const t = setTimeout(() => finish(false), 15 * 60000);
+    const t = setTimeout(() => finish(false), (game.prebakeMinutes || 20) * 60000);
     let over = false;
     function finish() { if (over) return; over = true; clearTimeout(t); prebakeRuns.delete(game.id); gameContents.delete(wcId); if (!pw.isDestroyed()) pw.destroy(); resolve(); }
     prebakeRuns.set(game.id, { finish, cancel: () => { needsPrebake.add(game.id); finish(); } });
@@ -474,9 +531,24 @@ function registerIpc() {
     await session.fromPartition(gamePartition(String(id))).clearStorageData();
     return true;
   });
-  handle('settings:get', () => ({ fullscreen: settings.fullscreen, minimizeOnPlay: settings.minimizeOnPlay, autoUpdateGames: settings.autoUpdateGames, gameShortcuts: settings.gameShortcuts, libraryDir: libraryDir(), windows: process.platform === 'win32' }));
+  handle('settings:get', () => ({ fullscreen: settings.fullscreen, minimizeOnPlay: settings.minimizeOnPlay, autoUpdateGames: settings.autoUpdateGames, gameShortcuts: settings.gameShortcuts, gpuBlocklistOverride: settings.gpuBlocklistOverride !== false, gpuNeedsRestart: (settings.gpuBlocklistOverride !== false) !== (bootSettings.gpuBlocklistOverride !== false), libraryDir: libraryDir(), windows: process.platform === 'win32', pc: pcInfo() }));
+  handle('cache:list', async () => {
+    const out = [];
+    for (const g of catalog.games) if (g.type === 'package' && (await installer.installed(g.id))) out.push({ id: g.id, name: g.name, ...(await cacheSize(g.id)) });
+    return out;
+  });
+  handle('cache:clear', async id => {
+    id = String(id); const game = gameById(id);
+    if (running.has(id)) throw new Error('Close the game first');
+    prebakeRuns.get(id)?.cancel();
+    await fsp.rm(cacheDir(id), { recursive: true, force: true });
+    if (game?.prebake) needsPrebake.add(id);
+    return true;
+  });
+  handle('cache:rebuild', id => { const g = gameById(String(id)); if (g?.prebake && !running.has(g.id)) prebake(g); return true; });
   handle('settings:set', s => {
     if (typeof s?.gameShortcuts === 'boolean') settings.gameShortcuts = s.gameShortcuts;
+    if (typeof s?.gpuBlocklistOverride === 'boolean') settings.gpuBlocklistOverride = s.gpuBlocklistOverride;
     if (typeof s?.autoUpdateGames === 'boolean') { settings.autoUpdateGames = s.autoUpdateGames; if (s.autoUpdateGames) checkAllGameUpdates(); }
     if (typeof s?.fullscreen === 'boolean') settings.fullscreen = s.fullscreen;
     if (typeof s?.minimizeOnPlay === 'boolean') settings.minimizeOnPlay = s.minimizeOnPlay;
@@ -505,6 +577,7 @@ function registerIpc() {
   handle('launcher:check-update', () => { autoUpdater?.checkForUpdates().catch(() => {}); return launcherUpdate; });
   handle('launcher:install-update', () => { if (launcherUpdate.state === 'ready') autoUpdater?.quitAndInstall(false, true); });
   handle('open:external', url => openExternal(url));
+  handle('app:restart', () => { app.relaunch(); app.exit(0); });
 }
 
 // ---------------- the launcher window
@@ -566,6 +639,7 @@ app.whenReady().then(async () => {
   installer = new Installer(path.join(app.getPath('userData'), 'games'), (url, opts) => net.fetch(url, opts), { library: libraryDir, folderName });
   api = new Api(process.env.WHG_API || config.apiBase, (url, opts) => net.fetch(url, opts));
   registerIpc();
+  readGpu();
   await Promise.all([loadLibrary(), loadAccount(), api.enabled ? api.authConfig().then(c => { authCfg = c || authCfg; }).catch(() => {}) : null]);
   createWindow();
   autoUpdater = setupLauncherUpdates();
@@ -597,7 +671,7 @@ async function smoke(dir) {
     const gw = running.get(process.env.WHG_SMOKE_PLAY);
     if (gw) {
       await fsp.writeFile(path.join(dir, 'game-window.png'), (await gw.webContents.capturePage()).toPNG());
-      const probe = await gw.webContents.executeJavaScript('({ href: location.href, title: document.title, whg: window.WHG ? { player: WHG.player || null, cache: !!WHG.cache, prebake: !!WHG.prebake } : null, lobby: window.CC_LOBBY || null, build: window.CC_BUILD || null, err: document.getElementById("err")?.textContent || "" })').catch(e => String(e));
+      const probe = await gw.webContents.executeJavaScript('({ href: location.href, title: document.title, whg: window.WHG ? { player: WHG.player || null, cache: !!WHG.cache, prebake: !!WHG.prebake } : null, raw: document.title, lobby: window.CC_LOBBY || null, build: window.CC_BUILD || null, err: document.getElementById("err")?.textContent || "" })').catch(e => String(e));
       await fsp.writeFile(path.join(dir, 'game-probe.json'), JSON.stringify(probe, null, 2));
     }
   }

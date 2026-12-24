@@ -235,7 +235,7 @@ whg.onLauncherUpdate(s => { LUPD = s; $('#updDot').hidden = s.state !== 'ready';
 async function renderSettings() {
   const st = await whg.getSettings();
   const sw = (key, title, sub) => el('div', { class: 'toggle' }, el('div', {}, el('b', { text: title }), el('small', { text: sub })),
-    el('button', { class: 'switch' + (st[key] ? ' on' : ''), 'aria-pressed': String(!!st[key]), onclick: async e => { st[key] = !st[key]; await whg.setSettings({ [key]: st[key] }); e.currentTarget.classList.toggle('on', st[key]); } }));
+    el('button', { class: 'switch' + (st[key] ? ' on' : ''), 'aria-pressed': String(!!st[key]), onclick: async e => { const btn = e.currentTarget; st[key] = !st[key]; await whg.setSettings({ [key]: st[key] }); btn.classList.toggle('on', st[key]); if (key === 'gpuBlocklistOverride') renderSettings(); } }));
   $('#v-settings').replaceChildren(
     el('div', { class: 'vhead' }, el('div', {}, el('h1', { text: 'Settings' }))),
     el('div', { class: 'panel' },
@@ -245,6 +245,14 @@ async function renderSettings() {
       st.windows ? sw('gameShortcuts', 'Desktop and Start menu shortcuts for games', 'Each installed game gets its own shortcut that starts it straight away.') : null,
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: 'Game library folder' }), el('small', { text: st.libraryDir }), el('small', { text: 'New installs go here. Games already installed stay where they are.' })),
         el('button', { class: 'btn', text: 'Change', onclick: async () => { await whg.chooseLibrary(); renderSettings(); } }))),
+    el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Graphics' }),
+    el('div', { class: 'panel' },
+      sw('gpuBlocklistOverride', 'Always use the graphics card', 'Games use your graphics card even if its driver is on Chrome\'s list of drivers to avoid. Turn this off if games crash or show a black screen, then restart the launcher.'),
+      st.gpuNeedsRestart ? el('div', { class: 'toggle' }, el('div', {}, el('b', { text: 'Restart the launcher to apply this' })), el('button', { class: 'btn', text: 'Restart now', onclick: () => whg.restart() })) : null,
+      el('div', { class: 'toggle' }, el('div', {}, el('b', { text: 'This PC' }),
+        el('small', { text: [st.pc?.gpu, st.pc?.cpuModel && `${st.pc.cpuCores} processor threads`, st.pc?.ramGB && `${st.pc.ramGB} GB memory`].filter(Boolean).join(' · ') })))),
+    el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Saved game data' }),
+    await cachePanel(),
     el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Account' }),
     el('div', { class: 'panel' },
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: ACCOUNT ? (ACCOUNT.user?.name || ACCOUNT.user?.username) : 'Not signed in' }),
@@ -252,6 +260,21 @@ async function renderSettings() {
       ACCOUNT ? el('button', { class: 'btn', text: ACCOUNT.guest ? 'Stop being a guest' : 'Sign out', onclick: async () => { ACCOUNT = await whg.logout(); drawAccount(); renderSettings(); } })
         : el('button', { class: 'btn primary', text: 'Sign in', onclick: openLogin }))),
     el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames ${INFO.version} · ${INFO.studio}` }));
+}
+
+// ready-made data games keep so they load faster (built maps and the like), with a button to clear it
+async function cachePanel() {
+  const list = await whg.cacheList().catch(() => []);
+  const panel = el('div', { class: 'panel' });
+  if (!list.length) panel.append(el('p', { class: 'note', style: { margin: 0 }, text: 'Installed games keep ready-made data here, such as built maps, so they load faster.' }));
+  for (const g of list) {
+    panel.append(el('div', { class: 'toggle' },
+      el('div', {}, el('b', { text: g.name }), el('small', { text: g.bytes ? `${fmtSize(g.bytes)} of ready-made maps and data` : 'Nothing saved yet' })),
+      el('div', { class: 'playrow' },
+        g.bytes ? el('button', { class: 'btn', text: 'Clear', onclick: async () => { try { await whg.cacheClear(g.id); toast(`Cleared ${g.name}'s saved data. It is made again next time.`); } catch (e) { toast(cleanErr(e)); } renderSettings(); } })
+          : el('button', { class: 'btn', text: 'Make it now', onclick: async () => { await whg.cacheRebuild(g.id); toast(`Preparing ${g.name}'s maps in the background`); } }))));
+  }
+  return panel;
 }
 
 // ---------------- account

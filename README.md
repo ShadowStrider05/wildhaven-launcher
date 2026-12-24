@@ -74,6 +74,49 @@ node build/build-win.js      # build dist/WildHavenGames-Setup.exe and WildHaven
 
 Windows SmartScreen warns about the .exe until it's code-signed (a paid yearly certificate). Click **More info → Run anyway**.
 
+## The WHG API (for games)
+
+A game running in the launcher gets `window.WHG`. In a normal browser it isn't there, so check for it and keep the
+browser version working without it.
+
+| Name | What it is |
+|---|---|
+| `WHG.isLauncher` | `true` in the launcher |
+| `WHG.launcherVersion` | the launcher's version, such as `"0.1.6"` |
+| `WHG.player`, `WHG.guest` | the signed-in player's name (or the guest's), and whether they're a guest |
+| `WHG.pc` | `{ ramGB, cpuCores, cpuModel, gpu, platform }`, for sizing the game to this PC. `gpu` can be `null` while the launcher is still reading it |
+| `WHG.cache.get(key)` | resolves to the saved bytes (`Uint8Array`) or `null` |
+| `WHG.cache.put(key, bytes)` | saves an `ArrayBuffer` or typed array, up to 1 GB an entry and 8 GB a game; resolves to `true` when stored |
+| `WHG.cache.delete(key)`, `.list()`, `.size()` | remove one entry; list `{ key, size }`; total bytes |
+| `WHG.prebake` | `true` when the launcher opened the game hidden only to prepare its data |
+| `WHG.prebakeProgress(text, fraction)` | shows progress on the game's Play button while preparing |
+| `WHG.prebakeDone()` | call when preparing is finished; the hidden window closes |
+| `WHG.keepAwake(on)` | `true` keeps the PC from sleeping or throttling the game (for example while hosting); `false` lets it go. It also ends when the game closes |
+| `window.CC_LOBBY` and other catalog `globals` | read-only values from the game's catalog entry |
+
+Keys are 1 to 100 letters, digits, dots, dashes or underscores. Put the game's build in the key (Copper Crater uses
+`land-<map>-<build>.bin`). The launcher also clears a game's saved data whenever a new build installs.
+Players can see how much each game keeps, and clear it, in Settings.
+
+**Preparing after each install or update.** With `"prebake": true` in its catalog entry (and optionally
+`"prebakeMinutes"`, 1 to 180, default 20), the launcher opens the game hidden once after each install or update and
+when the player presses **Make it now**. The game decides what to prepare: check `WHG.prebake` at start-up, build
+and `cache.put` what it needs, then call `prebakeDone()`. If the player presses Play meanwhile, the preparing run stops and
+runs again later.
+
+**Installed games are cross-origin isolated**: pages are served with `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: credentialless`, so `SharedArrayBuffer` and `crossOriginIsolated` work (worker
+threads that share memory). Scripts, fonts and data from the web still load (three.js from jsDelivr, Google Fonts),
+as long as they don't need cookies.
+
+**Memory.** A page's JavaScript object heap stops at about 4 GB in Electron, and `--max-old-space-size` doesn't raise
+it (tested). Typed arrays and `SharedArrayBuffer`s live outside that heap and can use much more (6 GB held in a
+test), so keep large world data in them, sized from `WHG.pc.ramGB`.
+
+**Graphics.** Game windows don't slow down in the background, ask Windows for the high-performance GPU on laptops
+with two, and use the graphics card even if its driver is on Chrome's blocklist. Players can turn that last part off
+in Settings → Graphics (it needs a restart).
+
 ## Accounts server (sign-in)
 
 `api/` is a Cloudflare Worker with a D1 database, live at https://wildhaven-api.national-justice.workers.dev
