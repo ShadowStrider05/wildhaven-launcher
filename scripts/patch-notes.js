@@ -100,7 +100,7 @@ function makePost(game, lines, shas, build, now) {
   const body = shown.map(l => '• ' + l).concat(more > 0 ? [`• And ${more} smaller change${more > 1 ? 's' : ''}`] : []).join('\n\n');
   const iso = now.toISOString();
   return {
-    id: `${game.id}-patch-${iso.slice(0, 13).replace(/\D/g, '')}`,
+    id: `${game.id}-patch-${iso.slice(0, 16).replace(/\D/g, '')}`,
     game: game.id,
     tag: 'patch',
     date: iso.slice(0, 10),
