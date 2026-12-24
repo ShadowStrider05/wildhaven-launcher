@@ -61,7 +61,7 @@
         "provider": "github",
         "owner": "ShadowStrider05",
         "repo": "wildhaven-launcher",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "afterPack": "build/after-pack.js"

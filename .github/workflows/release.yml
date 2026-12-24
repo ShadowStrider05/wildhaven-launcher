@@ -42,9 +42,22 @@ jobs:
         run: |
           base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
           npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
-          node -p "'Building version ' + require('./package.json').version"
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
 
-      - name: Build and publish
+      # The release is made as a draft first, so players never see a half-uploaded one
+      - name: Start the release (draft)
+        shell: bash
+        run: gh release create "v$VERSION" --draft --title "WildHavenGames $VERSION" --target "$GITHUB_SHA" --notes "Launcher version $VERSION. Installed launchers update to it by themselves."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and upload
         run: node build/build-win.js --publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the release
+        shell: bash
+        run: gh release edit "v$VERSION" --draft=false --latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
