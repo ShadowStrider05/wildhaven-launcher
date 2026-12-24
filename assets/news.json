@@ -2,6 +2,25 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-2026122402",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-24",
+      "time": "2026-12-24T02:51:50Z",
+      "build": "1798081000",
+      "title": "Bots find another way when they're blocked, and 4 more changes",
+      "body": "• Bots find another way when they're blocked\n\n• Campaign: city traffic on Harrow Reach\n\n• Calder Basin roads join up and can be driven end to end\n\n• Aircraft see less far; the Osprey sees enemy aircraft and missiles\n\n• Campaign: Harrow Reach, a seamless 60 km streamed map with new cities",
+      "commits": [
+        "339c5306717354c7e17c9f5f8ebfbd6de8f5ecd1",
+        "d674175c75a3e3320dc80221c8036e3d1a2d795c",
+        "6f17139b719fc5270ce799089d5c2c4ac3650781",
+        "7f422c9b4bde501cd994706290ab517232267c6d",
+        "13327146f65d1d9cd9f095b801af0f2013dc646a",
+        "0de3c1221fa0bf8a3cdb84d9aa3dd8cb0d239437",
+        "1b7c447e0a33dd49b9c6180b12adbd813eece53d"
+      ]
+    },
+    {
       "id": "cc-osprey",
       "game": "copper-crater",
       "tag": "update",
