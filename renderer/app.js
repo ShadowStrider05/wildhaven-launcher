@@ -80,7 +80,7 @@ async function playArea(game) {
             el('br'), 'Always the newest version. It updates itself, even mid-session at the next break.')
           : el('span', { class: 'stat' }, el('span', { class: 'bad', text: '● Offline' }), '  ·  this game needs an internet connection');
       } else line = el('span', { class: 'stat' }, el('span', { class: 'ok', text: '● Installed' }), '  ·  build ', el('b', { text: s.installed }),
-        s.autoUpdate ? '  ·  updates by itself' : '');
+        s.autoUpdate ? '  ·  updates by itself' : '  ·  automatic updates are off');
     }
     box.append(row, el('div', { style: { marginTop: '10px' } }, line));
   };
@@ -158,7 +158,7 @@ async function openGame(game) {
           el('h3', { text: 'Details' }),
           el('dl', { class: 'kv' },
             el('dt', { text: 'Developer' }), el('dd', { text: game.developer || INFO.studio }),
-            el('dt', { text: 'Type' }), el('dd', { text: game.type === 'web' ? 'Online, always up to date' : 'Installed game, updates by itself' }),
+            el('dt', { text: 'Type' }), el('dd', { text: game.type === 'web' ? 'Online, always up to date' : 'Installed game' }),
             game.type === 'web' ? [el('dt', { text: 'Build' }), el('dd', { text: s.build || 'unknown (offline)' })] : [el('dt', { text: 'Version' }), el('dd', { text: s.installed || 'not installed' })],
             el('dt', { text: 'Tags' }), el('dd', { text: game.tags.join(', ') })),
           el('div', { class: 'links' },
@@ -242,7 +242,7 @@ async function renderUpdates() {
     let text, btn = null;
     if (g.type === 'web') text = s.online ? `Build ${s.build}. Updates itself on the website${s.updatedSinceLastPlay ? '. New since you last played.' : '.'}` : 'Offline right now.';
     else if (s.state === 'update') { text = `Build ${s.latest} is out (you have ${s.installed}).`; btn = el('button', { class: 'btn primary', text: 'Update', onclick: () => { show('library'); install(g); } }); }
-    else if (s.state === 'installed') text = `Build ${s.installed}, up to date.${s.autoUpdate ? ' New builds download by themselves.' : ''}`;
+    else if (s.state === 'installed') text = `Build ${s.installed}, up to date.${s.autoUpdate ? ' New builds download by themselves.' : ' Automatic updates are off in Settings.'}`;
     else if (s.state === 'installing') text = 'Downloading an update…';
     else text = 'Not installed.';
     panel.append(el('div', { class: 'row' }, el('div', { class: 'l' }, el('img', { src: g.icon || g.cover || '', alt: '' }), el('div', {}, el('b', { text: g.name }), el('div', { class: 'stat', text }))), btn));
@@ -251,19 +251,27 @@ async function renderUpdates() {
   v.append(el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Patch notes' }),
     notes.length ? el('div', { class: 'news' }, notes.map(postEl)) : el('p', { class: 'empty', text: 'No patch notes yet.' }));
 }
-whg.onLauncherUpdate(s => { LUPD = s; $('#updDot').hidden = s.state !== 'ready'; if ($('#v-updates').classList.contains('on')) renderUpdates(); });
+// a dot on Updates when the launcher is ready to restart, or a game has a new build waiting (automatic updates off)
+let gameUpdateWaiting = false;
+const updDot = () => { $('#updDot').hidden = LUPD.state !== 'ready' && !gameUpdateWaiting; };
+async function checkWaiting() {
+  const st = await Promise.all(GAMES.filter(g => g.type === 'package').map(g => whg.status(g.id).catch(() => ({}))));
+  gameUpdateWaiting = st.some(s => s.state === 'update' && !s.autoUpdate);
+  updDot();
+}
+whg.onLauncherUpdate(s => { LUPD = s; updDot(); if ($('#v-updates').classList.contains('on')) renderUpdates(); });
 
 // ---------------- settings
 async function renderSettings() {
   const st = await whg.getSettings();
   const sw = (key, title, sub) => el('div', { class: 'toggle' }, el('div', {}, el('b', { text: title }), el('small', { text: sub })),
-    el('button', { class: 'switch' + (st[key] ? ' on' : ''), 'aria-pressed': String(!!st[key]), onclick: async e => { const btn = e.currentTarget; st[key] = !st[key]; await whg.setSettings({ [key]: st[key] }); btn.classList.toggle('on', st[key]); if (key === 'gpuBlocklistOverride') renderSettings(); } }));
+    el('button', { class: 'switch' + (st[key] ? ' on' : ''), 'aria-pressed': String(!!st[key]), onclick: async e => { const btn = e.currentTarget; st[key] = !st[key]; await whg.setSettings({ [key]: st[key] }); btn.classList.toggle('on', st[key]); if (key === 'gpuBlocklistOverride') renderSettings(); if (key === 'autoUpdateGames') { checkWaiting(); for (const id of areas.keys()) redraw(id); } } }));
   $('#v-settings').replaceChildren(
     el('div', { class: 'vhead' }, el('div', {}, el('h1', { text: 'Settings' }))),
     el('div', { class: 'panel' },
       sw('fullscreen', 'Start games in fullscreen', 'Press F11 in a game to switch between fullscreen and a window.'),
       sw('minimizeOnPlay', 'Minimise the launcher while playing', 'It comes back when you close the game.'),
-      sw('autoUpdateGames', 'Update games automatically', 'New builds download in the background. A game that is open switches at its next break, between matches.'),
+      sw('autoUpdateGames', 'Update games automatically', 'On: new builds download in the background, and a game that is open switches at its next break, between matches. Off: nothing downloads until you press Update on the game or on the Updates screen, and you can keep playing the build you have.'),
       st.windows ? sw('gameShortcuts', 'Desktop and Start menu shortcuts for games', 'Each installed game gets its own shortcut that starts it straight away.') : null,
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: 'Game library folder' }), el('small', { text: st.libraryDir }), el('small', { text: 'New installs go here. Games already installed stay where they are.' })),
         el('button', { class: 'btn', text: 'Change', onclick: async () => { await whg.chooseLibrary(); renderSettings(); } }))),
@@ -347,7 +355,7 @@ $('#fGuest').addEventListener('submit', e => { e.preventDefault(); submit(e.targ
 (async () => {
   [INFO, GAMES, NEWS, ACCOUNT, LUPD] = await Promise.all([whg.info(), whg.library(), whg.news(), whg.account(), whg.updateState()]);
   drawAccount();
-  $('#updDot').hidden = LUPD.state !== 'ready';
+  updDot(); checkWaiting();
   renderLibrary();
   newsDot();
   // look for new builds and news (hourly patch notes) now and then while the launcher is open
@@ -356,6 +364,7 @@ $('#fGuest').addEventListener('submit', e => { e.preventDefault(); submit(e.targ
     const before = JSON.stringify(NEWS.map(n => n.id));
     [GAMES, NEWS] = await Promise.all([whg.library(), whg.news()]);
     for (const id of areas.keys()) redraw(id);
+    checkWaiting();
     if (JSON.stringify(NEWS.map(n => n.id)) !== before) {
       const on = document.querySelector('.view.on');
       const top = $('#main').scrollTop;
