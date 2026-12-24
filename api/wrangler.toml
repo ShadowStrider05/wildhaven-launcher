@@ -2,6 +2,8 @@ name = "wildhaven-api"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+# keep GOOGLE_CLIENT_ID and other variables set in the Cloudflare dashboard when redeploying
+keep_vars = true
 
 [[d1_databases]]
 binding = "DB"
