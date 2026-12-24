@@ -29,7 +29,8 @@
       "webUrl": "https://coppercrater.pages.dev/",
       "globals": {
         "CC_LOBBY": "https://coppercrater-lobby.national-justice.workers.dev"
-      }
+      },
+      "prebake": true
     }
   ]
 }
