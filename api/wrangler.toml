@@ -6,8 +6,7 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "wildhaven"
-# filled in after `npx wrangler d1 create wildhaven`
-database_id = "REPLACE_WITH_DATABASE_ID"
+database_id = "7749361f-e0e5-4bf1-bda3-5f23663a37b0"
 
 [triggers]
 crons = ["17 4 * * *"]

@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('whg', {
   setSettings: call('settings:set'),
   account: call('account:get'),
   login: call('account:login'),
+  google: call('account:google'),
+  googleCancel: call('account:google-cancel'),
   register: call('account:register'),
   guest: call('account:guest'),
   logout: call('account:logout'),

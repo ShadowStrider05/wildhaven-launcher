@@ -242,7 +242,7 @@ async function renderSettings() {
     el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Account' }),
     el('div', { class: 'panel' },
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: ACCOUNT ? (ACCOUNT.user?.name || ACCOUNT.user?.username) : 'Not signed in' }),
-        el('small', { text: ACCOUNT ? (ACCOUNT.guest ? 'Playing as a guest on this PC' : 'WildHaven account') : 'Sign in or play as a guest' })),
+        el('small', { text: ACCOUNT ? (ACCOUNT.guest ? 'Playing as a guest on this PC' : `WildHavenGames account${ACCOUNT.user?.email ? ' · ' + ACCOUNT.user.email : ''}${ACCOUNT.user?.google ? ' · Google' : ''}`) : 'Sign in or play as a guest' })),
       ACCOUNT ? el('button', { class: 'btn', text: ACCOUNT.guest ? 'Stop being a guest' : 'Sign out', onclick: async () => { ACCOUNT = await whg.logout(); drawAccount(); renderSettings(); } })
         : el('button', { class: 'btn primary', text: 'Sign in', onclick: openLogin }))),
     el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames ${INFO.version} · ${INFO.studio}` }));
@@ -253,18 +253,20 @@ function drawAccount() {
   const name = ACCOUNT ? (ACCOUNT.user?.name || ACCOUNT.user?.username || 'Player') : null;
   $('#acctAv').textContent = name ? name[0].toUpperCase() : '?';
   $('#acctName').textContent = name || 'Sign in';
-  $('#acctSub').textContent = !ACCOUNT ? 'Play with your WildHaven account' : ACCOUNT.guest ? 'Guest' : 'Signed in';
+  $('#acctSub').textContent = !ACCOUNT ? 'Play with your WildHavenGames account' : ACCOUNT.guest ? 'Guest' : 'Signed in';
 }
 function openLogin() {
   $('#loginErr').textContent = '';
   const off = !INFO.accounts;
   $('#acctOff').hidden = !off;
   document.querySelectorAll('#loginTabs button').forEach(b => { b.disabled = off && b.dataset.tab !== 'guest'; });
+  $('#googleWait').hidden = true; $('#googleBtn').disabled = false;
   tab(off ? 'guest' : 'in');
   $('#login').hidden = false;
   setTimeout(() => document.querySelector('#login .pane.on input')?.focus(), 30);
 }
 function tab(t) {
+  $('#googleBox').hidden = !(INFO.google && t !== 'guest');
   document.querySelectorAll('#loginTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll('#login .pane').forEach(p => p.classList.toggle('on', p.dataset.pane === t));
 }
@@ -279,8 +281,15 @@ async function submit(form, fn) {
   catch (e) { $('#loginErr').textContent = cleanErr(e); }
   finally { btn.disabled = false; }
 }
-$('#fIn').addEventListener('submit', e => { e.preventDefault(); submit(e.target, d => whg.login(d.username, d.password)); });
-$('#fUp').addEventListener('submit', e => { e.preventDefault(); submit(e.target, d => whg.register(d.username, d.password, d.email)); });
+$('#fIn').addEventListener('submit', e => { e.preventDefault(); submit(e.target, d => whg.login(d.login, d.password)); });
+$('#fUp').addEventListener('submit', e => { e.preventDefault(); submit(e.target, d => whg.register(d.email, d.password, d.username)); });
+$('#googleBtn').addEventListener('click', async () => {
+  $('#googleBtn').disabled = true; $('#googleWait').hidden = false; $('#loginErr').textContent = '';
+  try { ACCOUNT = await whg.google(); drawAccount(); $('#login').hidden = true; toast(`Welcome, ${ACCOUNT.user?.name || ACCOUNT.user?.username}`); }
+  catch (e) { $('#loginErr').textContent = cleanErr(e); }
+  finally { $('#googleBtn').disabled = false; $('#googleWait').hidden = true; }
+});
+$('#googleCancel').addEventListener('click', e => { e.preventDefault(); whg.googleCancel(); });
 $('#fGuest').addEventListener('submit', e => { e.preventDefault(); submit(e.target, d => whg.guest(d.name)); });
 
 // ---------------- start

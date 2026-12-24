@@ -4,8 +4,10 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL,
   username_lower TEXT NOT NULL UNIQUE,
   email TEXT,
-  pass_hash TEXT NOT NULL,
-  pass_salt TEXT NOT NULL,
+  email_lower TEXT UNIQUE,
+  pass_hash TEXT,            -- empty for accounts that only sign in with Google
+  pass_salt TEXT,
+  google_sub TEXT UNIQUE,    -- the Google account's id, for Sign in with Google
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (

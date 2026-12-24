@@ -74,37 +74,22 @@ node build/build-win.js      # build dist/WildHavenGames-Setup.exe and WildHaven
 
 Windows SmartScreen warns about the .exe until it's code-signed (a paid yearly certificate). Click **More info → Run anyway**.
 
-## The WildHaven API (sign-in and news)
+## Accounts server (sign-in)
 
-`api/` is a Cloudflare Worker with a D1 database. It fits in Cloudflare's free plan, which stops rather than bills when a limit is reached.
-Passwords are stored only as salted PBKDF2 hashes and sign-in tokens only as hashes. Repeated wrong passwords are slowed to 10 tries per 15 minutes.
+`api/` is a Cloudflare Worker with a D1 database, live at https://wildhaven-api.national-justice.workers.dev
+(free plan, which stops rather than bills at a limit). It handles:
 
-It is **not deployed**. To deploy it:
+- **Email and password** accounts: sign up with email, player name and password; sign in with email or player name.
+  Passwords are stored only as salted PBKDF2 hashes and sign-in tokens only as hashes. Wrong passwords are limited to 10 tries per 15 minutes.
+- **Sign in with Google**: the launcher opens Google in the player's browser (PKCE, loopback redirect to 127.0.0.1), and the
+  server swaps the one-time code for the player's Google identity. A Google account with the same verified email as an
+  existing account signs in to that account. It switches on once the Worker has `GOOGLE_CLIENT_ID` (a variable) and
+  `GOOGLE_CLIENT_SECRET` (a secret) from a Google OAuth client of type **Desktop app**.
 
-```
-cd launcher/api
-npx wrangler login
-npx wrangler d1 create wildhaven          # copy the database_id it prints into wrangler.toml
-npx wrangler d1 execute wildhaven --remote --file schema.sql
-npx wrangler secret put ADMIN_KEY         # make up a long random password for posting news
-npx wrangler deploy                       # prints https://wildhaven-api.<your-subdomain>.workers.dev
-```
+News and the game catalog come from `assets/news.json` and `assets/catalog.json` in this repository, so they need no server.
+The server's `/admin/*` routes stay off unless an `ADMIN_KEY` secret of 24+ characters is set.
 
-Then put that address in `src/config.json` as `apiBase`, and load the catalog into it:
-
-```
-curl -X PUT -H "Authorization: Bearer YOUR_ADMIN_KEY" --data-binary @../assets/catalog.json https://wildhaven-api.<your-subdomain>.workers.dev/admin/catalog
-```
-
-Post news (shows in every launcher within a few minutes):
-
-```
-curl -X POST -H "Authorization: Bearer YOUR_ADMIN_KEY" -H "content-type: application/json" \
-  -d "{\"title\":\"Patch 1.1\",\"body\":\"What changed.\",\"game\":\"copper-crater\",\"tag\":\"update\"}" \
-  https://wildhaven-api.<your-subdomain>.workers.dev/admin/news
-```
-
-The API is only needed for accounts: the catalog and news also come from the launcher repo. Until `apiBase` is set, the sign-in box offers **Play as guest** only.
+To redeploy the server from your own computer: `cd api`, `npx wrangler login`, `npx wrangler deploy`.
 
 ## Development checks
 

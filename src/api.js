@@ -30,8 +30,10 @@ class Api {
 
   catalog() { return this.call('GET', '/catalog'); }
   news() { return this.call('GET', '/news'); }
-  login(username, password) { return this.call('POST', '/auth/login', { body: { username, password } }); }
-  register(username, password, email) { return this.call('POST', '/auth/register', { body: { username, password, email } }); }
+  authConfig() { return this.call('GET', '/auth/config'); }
+  login(login, password) { return this.call('POST', '/auth/login', { body: { login, password } }); }
+  register(email, password, username) { return this.call('POST', '/auth/register', { body: { email, password, username } }); }
+  google(code, codeVerifier, redirectUri) { return this.call('POST', '/auth/google', { body: { code, codeVerifier, redirectUri } }); }
   me(token) { return this.call('GET', '/auth/me', { token }); }
   logout(token) { return this.call('POST', '/auth/logout', { token }); }
 }

@@ -2,8 +2,10 @@
 // free plan. It serves:
 //   GET  /catalog          the game library (JSON, edited with PUT /admin/catalog)
 //   GET  /news             news and patch notes
-//   POST /auth/register    { username, password, email? }  -> { token, user }
-//   POST /auth/login       { username, password }          -> { token, user }
+//   GET  /auth/config      what sign-in options are on      -> { google, googleClientId }
+//   POST /auth/register    { email, password, username }   -> { token, user }
+//   POST /auth/login       { login (email or username), password } -> { token, user }
+//   POST /auth/google      { code, codeVerifier, redirectUri } from the launcher's Google sign-in -> { token, user }
 //   GET  /auth/me          (Authorization: Bearer <token>) -> { user }
 //   POST /auth/logout      (Authorization: Bearer <token>)
 // and, only with the ADMIN_KEY secret:
@@ -17,6 +19,7 @@
 const ITER = 100000;               // PBKDF2 rounds (the most Workers allow)
 const SESSION_DAYS = 60;
 const USER_RE = /^[A-Za-z0-9_.-]{3,24}$/;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const FAIL_LIMIT = 10, FAIL_WINDOW = 15 * 60;   // sign-in attempts per username and per address
 const SIGNUP_LIMIT = 5, SIGNUP_WINDOW = 60 * 60; // new accounts per address per hour
 
@@ -35,7 +38,7 @@ async function pbkdf2(password, salt) {
 }
 async function sha256(s) { return b64u(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
-const publicUser = u => ({ id: u.id, username: u.username, name: u.username, createdAt: u.created_at });
+const publicUser = u => ({ id: u.id, username: u.username, name: u.username, email: u.email || null, google: !!u.google_sub, createdAt: u.created_at });
 
 async function body(req) { try { const j = await req.json(); return j && typeof j === 'object' ? j : {}; } catch { return {}; } }
 const ip = req => req.headers.get('cf-connecting-ip') || 'unknown';
@@ -66,30 +69,76 @@ async function sessionUser(db, req) {
 async function register(req, env) {
   const db = env.DB;
   const { username, password, email } = await body(req);
-  if (!USER_RE.test(username || '')) return fail(400, 'Usernames are 3 to 24 letters, numbers, dots, dashes or underscores');
+  if (typeof email !== 'string' || email.length > 254 || !EMAIL_RE.test(email.trim())) return fail(400, "Enter a real email address");
+  if (!USER_RE.test(username || '')) return fail(400, 'Player names are 3 to 24 letters, numbers, dots, dashes or underscores');
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) return fail(400, 'Passwords need at least 8 characters');
-  if (email != null && email !== '' && (typeof email !== 'string' || email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return fail(400, "That email address doesn't look right");
   if (await limited(db, 'signup:' + ip(req), SIGNUP_LIMIT, SIGNUP_WINDOW)) return fail(429, 'Too many new accounts from here. Try again later.');
-  const taken = await db.prepare('SELECT 1 FROM users WHERE username_lower = ?').bind(username.toLowerCase()).first();
-  if (taken) return fail(409, 'That username is taken');
+  const em = email.trim();
+  if (await db.prepare('SELECT 1 FROM users WHERE email_lower = ?').bind(em.toLowerCase()).first()) return fail(409, 'There is already an account with that email. Sign in instead.');
+  if (await db.prepare('SELECT 1 FROM users WHERE username_lower = ?').bind(username.toLowerCase()).first()) return fail(409, 'That player name is taken');
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const hash = await pbkdf2(password, salt);
-  const r = await db.prepare('INSERT INTO users (username, username_lower, email, pass_hash, pass_salt, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *')
-    .bind(username, username.toLowerCase(), email || null, b64u(hash), b64u(salt), now()).first();
+  const r = await db.prepare('INSERT INTO users (username, username_lower, email, email_lower, pass_hash, pass_salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *')
+    .bind(username, username.toLowerCase(), em, em.toLowerCase(), b64u(hash), b64u(salt), now()).first();
   await note(db, 'signup:' + ip(req));
   return json({ token: await newSession(db, r.id), user: publicUser(r) }, 201);
 }
 
 async function login(req, env) {
   const db = env.DB;
-  const { username, password } = await body(req);
-  if (typeof username !== 'string' || typeof password !== 'string' || password.length > 200) return fail(400, 'Enter your username and password');
-  const kU = 'login:u:' + username.toLowerCase(), kI = 'login:i:' + ip(req);
+  const j = await body(req);
+  const who = typeof j.login === 'string' ? j.login.trim() : typeof j.username === 'string' ? j.username.trim() : '';
+  const password = j.password;
+  if (!who || typeof password !== 'string' || password.length > 200) return fail(400, 'Enter your email (or player name) and password');
+  const kU = 'login:u:' + who.toLowerCase(), kI = 'login:i:' + ip(req);
   if (await limited(db, kU, FAIL_LIMIT, FAIL_WINDOW) || await limited(db, kI, FAIL_LIMIT * 3, FAIL_WINDOW)) return fail(429, 'Too many tries. Wait 15 minutes and try again.');
-  const u = await db.prepare('SELECT * FROM users WHERE username_lower = ?').bind(username.toLowerCase()).first();
-  // hash even when the user doesn't exist, so the answer takes the same time either way
-  const got = await pbkdf2(password, u ? fromB64u(u.pass_salt) : new Uint8Array(16));
-  if (!u || !same(got, fromB64u(u.pass_hash))) { await note(db, kU); await note(db, kI); return fail(401, 'Wrong username or password'); }
+  const u = await db.prepare('SELECT * FROM users WHERE email_lower = ? OR username_lower = ?').bind(who.toLowerCase(), who.toLowerCase()).first();
+  // hash even when there's no such account (or it only uses Google), so the answer takes the same time either way
+  const got = await pbkdf2(password, u && u.pass_salt ? fromB64u(u.pass_salt) : new Uint8Array(16));
+  if (!u || !u.pass_hash || !same(got, fromB64u(u.pass_hash))) {
+    await note(db, kU); await note(db, kI);
+    return fail(401, u && !u.pass_hash ? 'This account signs in with Google. Use "Sign in with Google".' : 'Wrong email, player name or password');
+  }
+  return json({ token: await newSession(db, u.id), user: publicUser(u) });
+}
+
+// Sign in with Google. The launcher opens Google in the player's browser (with PKCE) and receives a one-time code on
+// 127.0.0.1; it sends that here, and the server swaps it for the player's Google identity using the OAuth client's
+// secret, which never leaves the server.
+async function google(req, env) {
+  const db = env.DB;
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return fail(503, "Google sign-in isn't switched on yet");
+  const { code, codeVerifier, redirectUri } = await body(req);
+  if (typeof code !== 'string' || code.length > 2000 || typeof codeVerifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)
+    || typeof redirectUri !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{2,5}\/callback$/.test(redirectUri)) return fail(400, 'Bad sign-in request');
+  if (await limited(db, 'google:' + ip(req), 30, FAIL_WINDOW)) return fail(429, 'Too many tries. Wait 15 minutes and try again.');
+  await note(db, 'google:' + ip(req));
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, code_verifier: codeVerifier, redirect_uri: redirectUri, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'authorization_code' }),
+  });
+  const t = await r.json().catch(() => ({}));
+  if (!r.ok || typeof t.id_token !== 'string') return fail(401, 'Google sign-in did not go through. Try again.');
+  // the ID token came straight from Google over HTTPS, so its contents can be read without a separate signature check
+  let c;
+  try { c = JSON.parse(new TextDecoder().decode(fromB64u(t.id_token.split('.')[1]))); } catch { return fail(401, 'Google sign-in did not go through. Try again.'); }
+  if (c.aud !== env.GOOGLE_CLIENT_ID || !['accounts.google.com', 'https://accounts.google.com'].includes(c.iss) || !c.sub || (c.exp && c.exp < now())) return fail(401, 'Google sign-in did not go through. Try again.');
+  const email = c.email_verified && typeof c.email === 'string' ? c.email : null;
+
+  let u = await db.prepare('SELECT * FROM users WHERE google_sub = ?').bind(String(c.sub)).first();
+  if (!u && email) {
+    // an existing email-and-password account with the same verified email: link Google to it
+    u = await db.prepare('SELECT * FROM users WHERE email_lower = ?').bind(email.toLowerCase()).first();
+    if (u) { await db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(String(c.sub), u.id).run(); u.google_sub = String(c.sub); }
+  }
+  if (!u) {
+    // a new player: their player name starts from their Google name, made unique
+    const base = (String(c.given_name || c.name || (email || 'player').split('@')[0]).replace(/[^A-Za-z0-9_.-]/g, '') || 'player').slice(0, 18).padEnd(3, '0');
+    let name = base;
+    for (let i = 0; i < 20 && await db.prepare('SELECT 1 FROM users WHERE username_lower = ?').bind(name.toLowerCase()).first(); i++) name = base + Math.floor(1000 + Math.random() * 9000);
+    u = await db.prepare('INSERT INTO users (username, username_lower, email, email_lower, google_sub, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *')
+      .bind(name, name.toLowerCase(), email, email ? email.toLowerCase() : null, String(c.sub), now()).first();
+  }
   return json({ token: await newSession(db, u.id), user: publicUser(u) });
 }
 
@@ -114,7 +163,9 @@ async function route(req, env) {
     const { results } = await db.prepare('SELECT id, game, tag, date, title, body, link FROM news ORDER BY date DESC, id DESC LIMIT 50').all();
     return json({ v: 1, items: results }, 200, { 'cache-control': 'public, max-age=60' });
   }
+  if (m === 'GET' && p === '/auth/config') return json({ google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), googleClientId: env.GOOGLE_CLIENT_ID || null });
   if (m === 'POST' && p === '/auth/register') return register(req, env);
+  if (m === 'POST' && p === '/auth/google') return google(req, env);
   if (m === 'POST' && p === '/auth/login') return login(req, env);
   if (m === 'GET' && p === '/auth/me') {
     const u = await sessionUser(db, req);

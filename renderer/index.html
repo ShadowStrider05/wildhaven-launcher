@@ -17,7 +17,7 @@
     <button class="nav" data-view="updates"><i class="ico upd"></i>Updates<b class="dot" id="updDot" hidden></b></button>
     <button class="nav" data-view="settings"><i class="ico set"></i>Settings</button>
     <div class="grow"></div>
-    <button class="acct" id="acct"><span class="avatar" id="acctAv">?</span><span><b id="acctName">Sign in</b><small id="acctSub">Play with your WildHaven account</small></span></button>
+    <button class="acct" id="acct"><span class="avatar" id="acctAv">?</span><span><b id="acctName">Sign in</b><small id="acctSub">Play with your WildHavenGames account</small></span></button>
   </nav>
   <main id="main">
     <section class="view on" id="v-library"></section>
@@ -31,19 +31,24 @@
 <div class="modal" id="login" hidden>
   <div class="card">
     <button class="x" data-close aria-label="Close">×</button>
-    <h2>WildHaven account</h2>
+    <h2>WildHavenGames account</h2>
     <div class="tabs" id="loginTabs">
       <button data-tab="in" class="on">Sign in</button><button data-tab="up">Create account</button><button data-tab="guest">Play as guest</button>
     </div>
     <p class="note" id="acctOff" hidden>Accounts aren't switched on yet. You can play as a guest for now.</p>
+    <div id="googleBox" hidden>
+      <button class="btn google" id="googleBtn" type="button"><span class="g">G</span>Sign in with Google</button>
+      <p class="note" id="googleWait" hidden>Finish signing in with Google in your browser, then come back here. <a href="#" id="googleCancel">Cancel</a></p>
+      <div class="or"><span>or</span></div>
+    </div>
     <form id="fIn" class="pane on" data-pane="in">
-      <label>Username<input name="username" autocomplete="username" maxlength="24" required></label>
+      <label>Email or player name<input name="login" autocomplete="username" maxlength="254" required></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
       <button class="btn primary" type="submit">Sign in</button>
     </form>
     <form id="fUp" class="pane" data-pane="up">
-      <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_.-]{3,24}" required><small>3 to 24 letters, numbers, dots, dashes or underscores</small></label>
-      <label>Email (optional, for resetting your password later)<input name="email" type="email" autocomplete="email" maxlength="200"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Player name<input name="username" autocomplete="nickname" minlength="3" maxlength="24" pattern="[A-Za-z0-9_.-]{3,24}" required><small>3 to 24 letters, numbers, dots, dashes or underscores</small></label>
       <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required><small>At least 8 characters</small></label>
       <button class="btn primary" type="submit">Create account</button>
     </form>

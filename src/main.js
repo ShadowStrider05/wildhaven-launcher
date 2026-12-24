@@ -7,6 +7,8 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const { pathToFileURL } = require('url');
+const http = require('http');
+const crypto = require('crypto');
 const { cleanCatalog, cleanNews, httpsUrl } = require('./catalog');
 const { Installer } = require('./installer');
 const { Api } = require('./api');
@@ -37,6 +39,7 @@ let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, 
 let account = null;             // { token, user } or { guest: true, user: { name } }
 let launcherUpdate = { state: 'idle' };
 let installer, api;
+let authCfg = { google: false, googleClientId: null }; // what sign-in options the server has switched on
 
 const userFile = n => path.join(app.getPath('userData'), n);
 async function readJson(file, fallback) { try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; } }
@@ -288,6 +291,45 @@ async function saveAccount() {
 async function forgetAccount() { await fsp.rm(userFile('account.bin'), { force: true }); }
 const publicAccount = () => (account ? { guest: !!account.guest, user: account.user } : null);
 
+// Sign in with Google, the way Google asks desktop apps to: the player signs in to Google in their own browser,
+// Google sends a one-time code back to a tiny web server the launcher runs on 127.0.0.1 for that minute, and the
+// WildHaven server swaps the code for their account. PKCE ties the code to this launcher, the state to this request.
+let googleWait = null;
+async function signInWithGoogle() {
+  if (!authCfg.google) { try { authCfg = await api.authConfig(); } catch {} }
+  if (!authCfg.google || !authCfg.googleClientId) throw new Error("Google sign-in isn't switched on yet");
+  googleWait?.cancel();
+  const b64u = b => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const verifier = b64u(crypto.randomBytes(48));
+  const challenge = b64u(crypto.createHash('sha256').update(verifier).digest());
+  const state = b64u(crypto.randomBytes(24));
+  const page = (title, text) => `<!doctype html><meta charset="utf-8"><title>WildHavenGames</title><body style="background:#14130f;color:#efe8d8;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e39a5f">${title}</h2><p>${text}</p></div></body>`;
+  const { code, redirectUri } = await new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname !== '/callback') { res.writeHead(404).end(); return; }
+      const ok = u.searchParams.get('state') === state && u.searchParams.get('code');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(ok ? page("You're signed in", 'You can close this tab and go back to WildHavenGames.') : page('Sign-in stopped', 'Nothing was changed. You can close this tab and try again in the launcher.'));
+      finish(ok ? null : new Error(u.searchParams.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Google sign-in did not go through'), u.searchParams.get('code'));
+    });
+    const timer = setTimeout(() => finish(new Error('Google sign-in timed out. Try again.')), 5 * 60000);
+    let redirect;
+    function finish(err, code) { clearTimeout(timer); server.close(); googleWait = null; err ? reject(err) : resolve({ code, redirectUri: redirect }); }
+    googleWait = { cancel: () => finish(new Error('Google sign-in was cancelled')) };
+    server.on('error', e => finish(e));
+    server.listen(0, '127.0.0.1', () => {
+      redirect = `http://127.0.0.1:${server.address().port}/callback`;
+      const q = new URLSearchParams({ client_id: authCfg.googleClientId, redirect_uri: redirect, response_type: 'code', scope: 'openid email profile', code_challenge: challenge, code_challenge_method: 'S256', state, prompt: 'select_account' });
+      shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+    });
+  });
+  const r = await api.google(code, verifier, redirectUri);
+  account = { token: r.token, user: r.user }; await saveAccount();
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  return publicAccount();
+}
+
 // ---------------- the launcher's own updates (electron-updater; only in an installed build with a release feed)
 function setupLauncherUpdates() {
   if (!app.isPackaged || !fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) { launcherUpdate = { state: 'not-configured' }; return null; }
@@ -321,7 +363,7 @@ function handle(ch, fn) {
   });
 }
 function registerIpc() {
-  handle('app:info', () => ({ version: app.getVersion(), studio: config.studio, accounts: api.enabled, platform: process.platform }));
+  handle('app:info', () => ({ version: app.getVersion(), studio: config.studio, accounts: api.enabled, google: !!authCfg.google, platform: process.platform }));
   handle('library:get', async () => {
     const assetUrl = v => (v && v.startsWith('asset:') ? 'app://launcher/assets/' + v.slice(6) : v);
     return catalog.games.filter(g => !g.hidden).map(g => ({ ...g, cover: assetUrl(g.cover), icon: assetUrl(g.icon) }));
@@ -365,12 +407,14 @@ function registerIpc() {
     saveSettings(); return true;
   });
   handle('account:get', () => publicAccount());
-  handle('account:login', async (username, password) => {
-    const r = await api.login(String(username || ''), String(password || ''));
+  handle('account:google', () => signInWithGoogle());
+  handle('account:google-cancel', () => { googleWait?.cancel(); });
+  handle('account:login', async (login, password) => {
+    const r = await api.login(String(login || ''), String(password || ''));
     account = { token: r.token, user: r.user }; await saveAccount(); return publicAccount();
   });
-  handle('account:register', async (username, password, email) => {
-    const r = await api.register(String(username || ''), String(password || ''), email ? String(email) : undefined);
+  handle('account:register', async (email, password, username) => {
+    const r = await api.register(String(email || ''), String(password || ''), String(username || ''));
     account = { token: r.token, user: r.user }; await saveAccount(); return publicAccount();
   });
   handle('account:guest', async name => {
@@ -446,7 +490,7 @@ app.whenReady().then(async () => {
   installer = new Installer(path.join(app.getPath('userData'), 'games'), (url, opts) => net.fetch(url, opts), { library: libraryDir, folderName });
   api = new Api(process.env.WHG_API || config.apiBase, (url, opts) => net.fetch(url, opts));
   registerIpc();
-  await Promise.all([loadLibrary(), loadAccount()]);
+  await Promise.all([loadLibrary(), loadAccount(), api.enabled ? api.authConfig().then(c => { authCfg = c || authCfg; }).catch(() => {}) : null]);
   createWindow();
   autoUpdater = setupLauncherUpdates();
   for (const g of catalog.games) installer.prune(g.id).catch(() => {});

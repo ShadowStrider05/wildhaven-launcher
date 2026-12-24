@@ -97,3 +97,8 @@ h2.sec{font-size:22px;margin:0 0 12px;color:var(--dim);letter-spacing:.06em;text
 .err{color:var(--bad);min-height:18px;margin:10px 0 0;font-size:13px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2b251d;border:1px solid var(--cu);padding:10px 16px;border-radius:8px;z-index:20}
 .empty{color:var(--mute);padding:20px 0}
+.btn.google{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:#efe8d8;color:#1b1914;border-color:#efe8d8;font-family:var(--body);font-size:15px;font-weight:600}
+.btn.google:hover{filter:brightness(.95)}
+.btn.google .g{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#4285f4;font-weight:800;font-size:15px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:14px 0 4px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+#googleWait a{color:var(--cu2)}
