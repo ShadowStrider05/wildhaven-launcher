@@ -77,8 +77,8 @@ function linesFor(commit, dirs) {
 }
 
 // commits oldest first -> { lines, shas } with repeats (a feature commit and its build stamp) removed
-function collect(commits, dirs) {
-  const lines = [], seen = new Set(), shas = [];
+function collect(commits, dirs, said = new Set()) {
+  const lines = [], seen = new Set(said), shas = [];
   for (const c of commits) {
     shas.push(c.sha);
     for (const l of linesFor(c, dirs)) {
@@ -91,7 +91,7 @@ function collect(commits, dirs) {
   return { lines: lines.reverse(), shas }; // newest change first
 }
 
-function makePost(game, lines, shas, build, now) {
+function makePost(game, lines, shas, build, now, from = null) {
   const shown = lines.slice(0, MAX_LINES);
   const more = lines.length - shown.length;
   let title = shown[0];
@@ -106,6 +106,7 @@ function makePost(game, lines, shas, build, now) {
     date: iso.slice(0, 10),
     time: iso.replace(/\.\d+Z$/, 'Z'),
     build: build == null ? undefined : String(build),
+    from: from == null ? undefined : new Date(from).toISOString().replace(/\.\d+Z$/, 'Z'),
     title,
     body,
     commits: shas,
@@ -120,11 +121,16 @@ function addPosts(news, posts) {
 }
 
 // where the last patch notes for a game stopped
+// (a post covers commits from its "from" time up to its own time; the next run never looks before that "from")
 function lastRun(news, gameId) {
   const mine = (news.items || []).filter(n => n.tag === 'patch' && n.game === gameId);
-  const seen = new Set(mine.slice(0, 30).flatMap(n => n.commits || []));
-  const times = mine.map(n => Date.parse(n.until || n.time)).filter(Number.isFinite);
-  return { last: times.length ? Math.max(...times) : null, seen };
+  const recent = mine.slice(0, 30);
+  const seen = new Set(recent.flatMap(n => n.commits || []));
+  const said = new Set(recent.flatMap(n => String(n.body || '').split(/\n+/).map(l => norm(l.replace(/^\s*•\s*/, ''))).filter(Boolean)));
+  const newest = mine.reduce((a, n) => (!a || Date.parse(n.time) > Date.parse(a.time) ? n : a), null);
+  const last = newest && Number.isFinite(Date.parse(newest.time)) ? Date.parse(newest.time) : null;
+  const floor = newest && Number.isFinite(Date.parse(newest.from)) ? Date.parse(newest.from) : null;
+  return { last, floor, seen, said };
 }
 
 // ---- GitHub
@@ -139,8 +145,9 @@ async function gh(url) {
 async function notesForGame(game, news, now) {
   const { github: repo, branch = 'main', path: dir = '' } = game.source;
   const dirs = [dir.replace(/^\/+|\/+$/g, ''), ...(game.patchNotesPaths || [])];
-  const { last, seen } = lastRun(news, game.id);
-  const from = Math.max(last != null ? last - LOOK_BACK_H * 3600e3 : now - FIRST_RUN_H * 3600e3, now - MAX_WINDOW_H * 3600e3);
+  const { last, floor, seen, said } = lastRun(news, game.id);
+  const from = Math.max(last != null ? Math.max(last - LOOK_BACK_H * 3600e3, floor ?? -Infinity) : now - FIRST_RUN_H * 3600e3,
+    now - MAX_WINDOW_H * 3600e3);
   const list = [];
   for (let page = 1; page <= 5; page++) {
     const got = await gh(`repos/${repo}/commits?sha=${encodeURIComponent(branch)}&since=${new Date(from).toISOString()}&per_page=100&page=${page}`);
@@ -154,7 +161,7 @@ async function notesForGame(game, news, now) {
     const full = await gh(`repos/${repo}/commits/${c.sha}`);
     commits.push({ sha: c.sha, message: c.commit.message, files: full.files });
   }
-  const { lines, shas } = collect(commits, dirs);
+  const { lines, shas } = collect(commits, dirs, said);
   const head = list[0].sha;
   let build = null;
   try {
@@ -162,7 +169,7 @@ async function notesForGame(game, news, now) {
     build = v[game.versionKey || 'b'] ?? null;
   } catch {}
   if (!lines.length) return { post: null, shas };
-  return { post: makePost(game, lines, shas, build, new Date(now)), shas };
+  return { post: makePost(game, lines, shas, build, new Date(now), from), shas };
 }
 
 async function main() {

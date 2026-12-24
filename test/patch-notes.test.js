@@ -46,6 +46,16 @@ test('a post, and news.json keeps a limited number of them', () => {
   assert.equal(news.items[0].id, 'p69');
   assert.ok(news.items.some(n => n.id === 'hello'));
   const r = lastRun(news, 'cc');
+  assert.ok(r.said.has('two'));
   assert.equal(r.last, Date.UTC(2026, 11, 24, 1, 9));
   assert.ok(r.seen.has('a'));
+});
+
+test('the next run never reaches back before the last post started, and skips lines already posted', () => {
+  const p = makePost({ id: 'cc' }, ['City traffic'], ['a'], 1, new Date('2026-12-24T02:51:50Z'), Date.parse('2026-12-24T01:51:50Z'));
+  const r = lastRun({ items: [p] }, 'cc');
+  assert.equal(r.last, Date.parse('2026-12-24T02:51:50Z'));
+  assert.equal(r.floor, Date.parse('2026-12-24T01:51:50Z'));
+  const { lines } = collect([{ sha: 'z', message: 'Build 9: city traffic', files: code }, { sha: 'y', message: 'New thing', files: code }], ['public'], r.said);
+  assert.deepEqual(lines, ['New thing']);
 });
