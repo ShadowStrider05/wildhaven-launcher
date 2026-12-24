@@ -115,7 +115,7 @@ class Installer {
     let names = [];
     try { names = await fsp.readdir(this.dir(id)); } catch { return; }
     for (const n of names) {
-      if (n === inst.version || n === 'installed.json' || n.endsWith('.ico')) continue;
+      if (n === inst.version || n === 'installed.json' || n === 'cache' || n.endsWith('.ico')) continue;
       await fsp.rm(path.join(this.dir(id), n), { recursive: true, force: true }).catch(() => {});
     }
   }

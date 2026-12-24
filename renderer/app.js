@@ -45,7 +45,8 @@ async function playArea(game) {
     box.replaceChildren();
     const row = el('div', { class: 'playrow' });
     let line;
-    if (s.state === 'installing' || (p && p.phase !== 'done' && p.phase !== 'error')) {
+    const preparing = p && p.phase === 'preparing';
+    if (s.state === 'installing' || (p && !preparing && p.phase !== 'done' && p.phase !== 'error')) {
       const pct = p && p.total ? Math.round((p.done / p.total) * 100) : null;
       row.append(el('button', { class: 'btn big', disabled: true, text: p?.phase === 'unpacking' ? 'Unpacking…' : 'Downloading…' }),
         el('button', { class: 'btn ghost', text: 'Cancel', onclick: () => whg.cancel(game.id) }));
@@ -63,6 +64,11 @@ async function playArea(game) {
       row.append(el('button', { class: 'btn primary big', text: 'Update', onclick: () => install(game) }),
         el('button', { class: 'btn', text: 'Play old version', onclick: () => play(game) }));
       line = el('span', { class: 'stat' }, 'Build ', el('b', { text: s.latest }), ` is out (you have ${s.installed})`);
+    } else if (preparing && s.state === 'installed') {
+      row.append(el('button', { class: 'btn primary big', text: 'Play', onclick: () => play(game) }));
+      box.append(row, el('div', { class: 'bar' }, el('i', { style: { width: Math.max(3, Math.round((p.done || 0) * 100)) + '%' } })),
+        el('div', { class: 'stat', text: `Preparing maps so they load faster${p.text ? ': ' + p.text : ''}. You can play now.` }));
+      return;
     } else {
       row.append(el('button', { class: 'btn primary big', text: 'Play', onclick: () => play(game) }));
       if (game.type === 'web') {

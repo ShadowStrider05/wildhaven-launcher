@@ -85,6 +85,8 @@ test('a GitHub game installs from the repo zip, takes its version from version.j
   await inst.install(g);
   assert.equal(fs.readFileSync(await inst.resolve('cc', '/index.html'), 'utf8'), 'two');
   assert.ok(fs.existsSync(path.join(tmp, 'games', 'cc', '100')));
+  fs.mkdirSync(path.join(tmp, 'games', 'cc', 'cache')); fs.writeFileSync(path.join(tmp, 'games', 'cc', 'cache', 'map.bin'), 'x');
   inst.inUse.delete('cc'); await inst.prune('cc');
   assert.ok(!fs.existsSync(path.join(tmp, 'games', 'cc', '100')));
+  assert.ok(fs.existsSync(path.join(tmp, 'games', 'cc', 'cache', 'map.bin')), 'prepared data is kept');
 });

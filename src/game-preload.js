@@ -1,7 +1,11 @@
-// Runs before a game's own scripts. It hands the game a few read-only values and nothing else:
-//   window.WHG          { launcher, player, guest }  so a game can tell it runs in the launcher
+// Runs before a game's own scripts. It hands the game a few things and nothing else:
+//   window.WHG          { launcher, player, guest, cache, prebake }
+//     cache.get(key) / cache.put(key, data)   keep ready-made data (such as built maps) in the game's install folder,
+//                                             so it doesn't have to be made again; key: letters, digits, . _ - only
+//     prebake                                 true when the launcher opened the game only to prepare that data
+//     prebakeDone()                           the game calls this when it has finished preparing
 //   window.<GLOBAL>     values from the catalog for an installed game, e.g. CC_LOBBY (which lobby server to use)
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 let env = { globals: {}, launcherInfo: {} };
 try {
@@ -13,7 +17,21 @@ try {
   }
 } catch {}
 
-try { contextBridge.exposeInMainWorld('WHG', Object.freeze({ ...env.launcherInfo })); } catch {}
+const KEY = /^[A-Za-z0-9._-]{1,100}$/;
+const cache = env.cache ? {
+  get: key => (KEY.test(String(key)) ? ipcRenderer.invoke('gamecache:get', String(key)) : Promise.resolve(null)),
+  put: (key, data) => (KEY.test(String(key)) ? ipcRenderer.invoke('gamecache:put', String(key), data) : Promise.resolve(false)),
+} : null;
+
+try {
+  contextBridge.exposeInMainWorld('WHG', {
+    ...env.launcherInfo,
+    cache,
+    prebake: !!env.prebake,
+    prebakeDone: ok => ipcRenderer.invoke('gamecache:prebake-done', ok !== false),
+    prebakeProgress: (text, k) => ipcRenderer.invoke('gamecache:prebake-progress', String(text || '').slice(0, 80), Number(k) || 0),
+  });
+} catch {}
 for (const [k, v] of Object.entries(env.globals || {})) {
   if (/^[A-Z][A-Z0-9_]{0,30}$/.test(k) && k !== 'WHG') { try { contextBridge.exposeInMainWorld(k, v); } catch {} }
 }

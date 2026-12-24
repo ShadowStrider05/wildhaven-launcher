@@ -33,6 +33,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 let win = null;                 // the launcher window
 const running = new Map();      // game id -> its BrowserWindow
+const gameContents = new Map(); // webContents id -> { id, prebake } for every game window, shown or hidden
 let catalog = { games: [] };
 let news = { items: [] };
 let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, gameShortcuts: true, libraryDir: null, lastBuild: {} };
@@ -148,6 +149,22 @@ async function removeShortcuts(game) {
 // ---------------- game windows
 function gamePartition(id) { return 'persist:game-' + id; }
 
+// whg://<game id>/... serves an installed game's files from its folder, always the newest installed build
+function ensureGameProtocol(game, ses) {
+  if (ses.__whg) return;
+  const id = game.id;
+  ses.protocol.handle('whg', async req => {
+    const u = new URL(req.url);
+    if (u.host !== id) return new Response('Not found', { status: 404 });
+    // the game asks for its version file about once a minute to look for updates: use that moment to check too
+    if (u.pathname === '/' + game.versionFile) checkGameUpdate(id, 60000);
+    const file = await installer.resolve(id, u.pathname);
+    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  });
+  ses.__whg = true;
+}
+
 function lockDownSession(ses, allowOrigin) {
   const ok = new Set(['pointerLock', 'fullscreen', 'clipboard-sanitized-write', 'keyboardLock']);
   ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ok.has(perm)));
@@ -174,23 +191,13 @@ async function play(id) {
     globals = inst.globals || {};
     origin = `whg://${id}`;
     startUrl = `whg://${id}/${inst.entry || 'index.html'}`;
-    if (!ses.__whg) {
-      ses.protocol.handle('whg', async req => {
-        const u = new URL(req.url);
-        if (u.host !== id) return new Response('Not found', { status: 404 });
-        // the game asks for its version file about once a minute to look for updates: use that moment to check too
-        if (u.pathname === '/' + game.versionFile) checkGameUpdate(id, 60000);
-        const file = await installer.resolve(id, u.pathname);
-        if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return new Response('Not found', { status: 404 });
-        return net.fetch(pathToFileURL(file).href);
-      });
-      ses.__whg = true;
-    }
+    ensureGameProtocol(game, ses);
   }
   lockDownSession(ses, origin);
 
   const who = account?.user?.name || account?.user?.username || null;
   const launcherInfo = { launcher: app.getVersion(), player: who, guest: !!account?.guest };
+  if (prebakeRuns.has(id)) prebakeRuns.get(id).cancel(); // playing now matters more than preparing ahead
   const gw = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 600, show: false,
     backgroundColor: '#000000', title: game.name, icon: fs.existsSync(gameIco(id)) ? gameIco(id) : ICON, autoHideMenuBar: true,
@@ -199,10 +206,13 @@ async function play(id) {
       partition, preload: path.join(__dirname, 'game-preload.js'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
       backgroundThrottling: false, spellcheck: false,
-      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals, launcherInfo })).toString('base64')],
+      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals, launcherInfo, cache: game.type === 'package' })).toString('base64')],
     },
   });
   gw.setMenu(null);
+  const wcId = gw.webContents.id;
+  gameContents.set(wcId, { id, prebake: false });
+  gw.on('closed', () => gameContents.delete(wcId));
   // on Windows the game gets its own taskbar button and icon, apart from the launcher
   if (process.platform === 'win32' && fs.existsSync(gameIco(id))) {
     try { gw.setAppDetails({ appId: 'com.wildhavengames.game.' + id, appIconPath: gameIco(id), relaunchCommand: `"${process.execPath}" --play=${id}`, relaunchDisplayName: game.name }); } catch {}
@@ -226,6 +236,7 @@ async function play(id) {
     running.delete(id);
     installer.inUse.delete(id);
     installer.prune(id).catch(() => {});
+    if (needsPrebake.has(id)) setTimeout(() => prebake(gameById(id)), 3000);
     send('game:closed', id);
     if (win && !win.isDestroyed() && !startedFromShortcut) { if (win.isMinimized()) win.restore(); win.show(); }
     startedFromShortcut = false;
@@ -254,6 +265,11 @@ function offlinePage(game, err) {
 async function installGame(game) {
   const r = await installer.install(game, p => send('game:progress', { id: game.id, ...p }));
   if (!r.unchanged || !fs.existsSync(gameIco(game.id))) { await writeGameIcon(game); await makeShortcuts(game); }
+  if (!r.unchanged) {
+    // data made for the old build doesn't fit the new one; make it again ahead of time
+    await fsp.rm(cacheDir(game.id), { recursive: true, force: true }).catch(() => {});
+    if (game.prebake) { needsPrebake.add(game.id); if (!running.has(game.id)) prebake(game); }
+  }
   send('game:installed', { id: game.id, version: r.version });
   return r;
 }
@@ -270,6 +286,66 @@ async function checkGameUpdate(id, minGap = 0) {
   if (latest && latest !== inst.version) await installGame(game).catch(() => {});
 }
 async function checkAllGameUpdates() { for (const g of catalog.games) await checkGameUpdate(g.id).catch(() => {}); }
+
+// ---------------- ready-made game data (built maps and the like), kept in the game's install folder
+const cacheDir = id => path.join(installer.dir(id), 'cache');
+const CACHE_KEY = /^[A-Za-z0-9._-]{1,100}$/;
+const MAX_ENTRY = 512 * 1024 * 1024, MAX_CACHE = 4 * 1024 ** 3;
+const needsPrebake = new Set();   // games whose data should be prepared once they're closed
+const prebakeRuns = new Map();    // game id -> { cancel }
+function gameFor(e) { return gameContents.get(e.sender.id) || null; }
+
+ipcMain.handle('gamecache:get', async (e, key) => {
+  const g = gameFor(e); if (!g || !CACHE_KEY.test(String(key))) return null;
+  try { const b = await fsp.readFile(path.join(cacheDir(g.id), key)); return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); } catch { return null; }
+});
+ipcMain.handle('gamecache:put', async (e, key, data) => {
+  const g = gameFor(e); if (!g || !CACHE_KEY.test(String(key))) return false;
+  const buf = data instanceof ArrayBuffer ? Buffer.from(data) : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : typeof data === 'string' ? Buffer.from(data, 'utf8') : null;
+  if (!buf || buf.length > MAX_ENTRY || !(await installer.installed(g.id))) return false;
+  const dir = cacheDir(g.id);
+  await fsp.mkdir(dir, { recursive: true });
+  let total = 0; for (const n of await fsp.readdir(dir)) { try { total += (await fsp.stat(path.join(dir, n))).size; } catch {} }
+  if (total + buf.length > MAX_CACHE) return false;
+  const tmp = path.join(dir, key + '.tmp' + process.pid);
+  await fsp.writeFile(tmp, buf); await fsp.rename(tmp, path.join(dir, key));
+  return true;
+});
+ipcMain.handle('gamecache:prebake-progress', (e, text, k) => { const g = gameFor(e); if (g?.prebake) send('game:progress', { id: g.id, phase: 'preparing', text, done: Math.max(0, Math.min(1, k)), total: 1 }); });
+ipcMain.handle('gamecache:prebake-done', (e, ok) => { const g = gameFor(e); if (g?.prebake) prebakeRuns.get(g.id)?.finish(ok); });
+
+// open the game hidden, once, so it can prepare its data (the game sees WHG.prebake and calls WHG.prebakeDone())
+async function prebake(game) {
+  if (!game || !game.prebake || prebakeRuns.has(game.id) || running.has(game.id)) return;
+  const inst = await installer.installed(game.id);
+  if (!inst) return;
+  needsPrebake.delete(game.id);
+  const partition = gamePartition(game.id);
+  ensureGameProtocol(game, session.fromPartition(partition));
+  const pw = new BrowserWindow({
+    show: false, width: 1280, height: 720, paintWhenInitiallyHidden: true,
+    webPreferences: {
+      partition, preload: path.join(__dirname, 'game-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false,
+      additionalArguments: ['--whg-env=' + Buffer.from(JSON.stringify({ globals: inst.globals || {}, launcherInfo: { launcher: app.getVersion() }, cache: true, prebake: true })).toString('base64')],
+    },
+  });
+  pw.webContents.setAudioMuted(true);
+  pw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  pw.webContents.on('will-navigate', (ev, url) => { if (!url.startsWith(`whg://${game.id}/`)) ev.preventDefault(); });
+  gameContents.set(pw.webContents.id, { id: game.id, prebake: true });
+  const wcId = pw.webContents.id;
+  send('game:progress', { id: game.id, phase: 'preparing', text: 'Starting', done: 0, total: 1 });
+  await new Promise(resolve => {
+    const t = setTimeout(() => finish(false), 15 * 60000);
+    let over = false;
+    function finish() { if (over) return; over = true; clearTimeout(t); prebakeRuns.delete(game.id); gameContents.delete(wcId); if (!pw.isDestroyed()) pw.destroy(); resolve(); }
+    prebakeRuns.set(game.id, { finish, cancel: () => { needsPrebake.add(game.id); finish(); } });
+    pw.webContents.on('render-process-gone', () => finish());
+    pw.loadURL(`whg://${game.id}/${inst.entry || 'index.html'}`).catch(() => finish());
+  });
+  send('game:progress', { id: game.id, phase: 'done' });
+}
 
 // ---------------- account
 async function loadAccount() {
@@ -496,6 +572,7 @@ app.whenReady().then(async () => {
   for (const g of catalog.games) installer.prune(g.id).catch(() => {});
   setTimeout(checkAllGameUpdates, 5000);
   setInterval(checkAllGameUpdates, 10 * 60000);
+  if (!app.isPackaged && process.env.WHG_SMOKE_PREBAKE) setTimeout(() => prebake(gameById(process.env.WHG_SMOKE_PREBAKE)), 1000);
   if (!app.isPackaged && process.env.WHG_SMOKE) smoke(process.env.WHG_SMOKE);
 });
 
@@ -520,7 +597,7 @@ async function smoke(dir) {
     const gw = running.get(process.env.WHG_SMOKE_PLAY);
     if (gw) {
       await fsp.writeFile(path.join(dir, 'game-window.png'), (await gw.webContents.capturePage()).toPNG());
-      const probe = await gw.webContents.executeJavaScript('({ href: location.href, title: document.title, whg: window.WHG || null, lobby: window.CC_LOBBY || null, build: window.CC_BUILD || null, err: document.getElementById("err")?.textContent || "" })').catch(e => String(e));
+      const probe = await gw.webContents.executeJavaScript('({ href: location.href, title: document.title, whg: window.WHG ? { player: WHG.player || null, cache: !!WHG.cache, prebake: !!WHG.prebake } : null, lobby: window.CC_LOBBY || null, build: window.CC_BUILD || null, err: document.getElementById("err")?.textContent || "" })').catch(e => String(e));
       await fsp.writeFile(path.join(dir, 'game-probe.json'), JSON.stringify(probe, null, 2));
     }
   }
