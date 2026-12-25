@@ -2,6 +2,20 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612252212",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-25",
+      "time": "2026-12-25T22:12:31Z",
+      "build": "1798092300",
+      "from": "2026-12-25T15:11:30Z",
+      "title": "Sound holds up when the game is working hard: a bigger sound buffer, and fewer sounds at once when frames slow down",
+      "body": "• Sound holds up when the game is working hard: a bigger sound buffer, and fewer sounds at once when frames slow down",
+      "commits": [
+        "5618f0eb2231bebde615d6f3556abc69f99b0b72"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612252111",
       "game": "copper-crater",
       "tag": "patch",
