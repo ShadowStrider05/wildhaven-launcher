@@ -2,6 +2,20 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612250416",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-25",
+      "time": "2026-12-25T04:16:21Z",
+      "build": "1798092100",
+      "from": "2026-12-24T11:12:38Z",
+      "title": "Discord shows the mode and map you're playing when you play from the WildHavenGames launcher",
+      "body": "• Discord shows the mode and map you're playing when you play from the WildHavenGames launcher",
+      "commits": [
+        "72319442a6ea4c032f5084d233021986434b8c3d"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612241712",
       "game": "copper-crater",
       "tag": "patch",
