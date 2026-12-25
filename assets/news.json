@@ -2,6 +2,20 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612252111",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-25",
+      "time": "2026-12-25T21:11:30Z",
+      "build": "1798092200",
+      "from": "2026-12-24T22:16:21Z",
+      "title": "A vehicle you're driving lets go of the pedals when the pause menu opens, instead of carrying on with the last keys held, and 1 more change",
+      "body": "• A vehicle you're driving lets go of the pedals when the pause menu opens, instead of carrying on with the last keys held\n\n• Jets and the Osprey no longer stall when you open the map, the pause menu or another screen: they fly on level on their heading, keep their speed, climb over hills and turn back before the map's edge",
+      "commits": [
+        "b311414c7a5815081f09282fc0a329e6bdf4d2df"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612250416",
       "game": "copper-crater",
       "tag": "patch",
