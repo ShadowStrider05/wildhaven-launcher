@@ -11,6 +11,7 @@ launcher/
   src/preload.js       the launcher page's only way to talk to the main process
   src/game-preload.js  hands a game a few read-only values before it starts (window.WHG, catalog globals)
   src/catalog.js       checks the game catalog and news (bad entries are dropped)
+  src/discord.js       Discord status ("Playing Copper Crater") through the Discord app on the player's PC
   src/installer.js     downloads, checks (SHA-256), unpacks and updates "package" games
   src/api.js           talks to the WildHaven API (sign-in, news, catalog)
   src/config.json      apiBase: the API address ("" = not set up yet; guests can still play)
@@ -85,6 +86,27 @@ Players: Raised house floors count as floors, so bots use the doors
 Use `Players: none` for changes players won't notice. Try it locally with `node scripts/patch-notes.js --dry-run`
 (set `GITHUB_TOKEN` for a higher GitHub rate limit).
 
+## Discord status
+
+Games run inside the launcher, so Discord's own game detection only sees WildHavenGames. The launcher tells
+Discord which game is open instead (Discord Rich Presence, through the Discord app on the player's PC):
+
+- **Playing Copper Crater** with the game's picture and a timer, from the moment the game opens until it closes
+- the mode and map underneath, when the game reports them with `WHG.setActivity` (Copper Crater does)
+- players can turn it off in Settings ("Show what you're playing on Discord"); with Discord closed nothing happens
+
+Each game needs its own Discord application, made at discord.com/developers/applications (New Application).
+The application's **name** is what Discord shows after "Playing". Put its **Application ID** in the game's catalog
+entry; no launcher release is needed, launchers pick it up with the catalog:
+
+```json
+"discord": { "appId": "1585861728569135298", "largeText": "Copper Crater" }
+```
+
+The picture is the game's catalog icon, unless `largeImage` names an image uploaded under Rich Presence > Art Assets
+in the Discord application (or another https address). The Application ID is public. No secret, token or public key
+is needed, so none goes in the launcher. `discordAppId` in `src/config.json` sets one application for every game.
+
 ## How games are installed
 
 The catalog (`assets/catalog.json`) lists each game. Installable games are `"type": "package"` with one of two sources:
@@ -135,6 +157,7 @@ browser version working without it.
 | `WHG.prebakeProgress(text, fraction)` | shows progress on the game's Play button while preparing |
 | `WHG.prebakeDone()` | call when preparing is finished; the hidden window closes |
 | `WHG.keepAwake(on)` | `true` keeps the PC from sleeping or throttling the game (for example while hosting); `false` lets it go. It also ends when the game closes |
+| `WHG.setActivity({ details, state, partySize, partyMax })` | What the player is doing, for their Discord profile (see "Discord status"). Short text, 2 to 128 characters each, such as `{ details: 'Frontline · Calder Basin', state: 'Online match' }`. The launcher sends Discord at most one update every 15 seconds |
 | `window.CC_LOBBY` and other catalog `globals` | read-only values from the game's catalog entry |
 
 Keys are 1 to 100 letters, digits, dots, dashes or underscores. Put the game's build in the key (Copper Crater uses

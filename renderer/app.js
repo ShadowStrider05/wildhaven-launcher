@@ -272,6 +272,7 @@ async function renderSettings() {
       sw('fullscreen', 'Start games in fullscreen', 'Press F11 in a game to switch between fullscreen and a window.'),
       sw('minimizeOnPlay', 'Minimise the launcher while playing', 'It comes back when you close the game.'),
       sw('autoUpdateGames', 'Update games automatically', 'On: new builds download in the background, and a game that is open switches at its next break, between matches. Off: nothing downloads until you press Update on the game or on the Updates screen, and you can keep playing the build you have.'),
+      sw('discordPresence', 'Show what you\'re playing on Discord', 'While a game is open, your Discord profile shows "Playing" with the game\'s name and what you\'re doing in it. Needs the Discord app open on this PC.'),
       st.windows ? sw('gameShortcuts', 'Desktop and Start menu shortcuts for games', 'Each installed game gets its own shortcut that starts it straight away.') : null,
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: 'Game library folder' }), el('small', { text: st.libraryDir }), el('small', { text: 'New installs go here. Games already installed stay where they are.' })),
         el('button', { class: 'btn', text: 'Change', onclick: async () => { await whg.chooseLibrary(); renderSettings(); } }))),

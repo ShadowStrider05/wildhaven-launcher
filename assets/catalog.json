@@ -30,7 +30,11 @@
       "globals": {
         "CC_LOBBY": "https://coppercrater-lobby.national-justice.workers.dev"
       },
-      "prebake": true
+      "prebake": true,
+      "discord": {
+        "appId": "1585861728569135298",
+        "largeText": "Copper Crater"
+      }
     }
   ]
 }

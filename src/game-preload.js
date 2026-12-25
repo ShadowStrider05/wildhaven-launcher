@@ -1,5 +1,5 @@
 // Runs before a game's own scripts. It hands the game a few things and nothing else:
-//   window.WHG          { isLauncher, launcherVersion, player, guest, pc, cache, prebake, keepAwake } (see README: The WHG API)
+//   window.WHG          { isLauncher, launcherVersion, player, guest, pc, cache, prebake, keepAwake, setActivity } (see README: The WHG API)
 //     cache.get(key) / cache.put(key, data)   keep ready-made data (such as built maps) in the game's install folder,
 //                                             so it doesn't have to be made again; key: letters, digits, . _ - only
 //     prebake                                 true when the launcher opened the game only to prepare that data
@@ -34,6 +34,8 @@ try {
     prebakeDone: ok => ipcRenderer.invoke('gamecache:prebake-done', ok !== false),
     prebakeProgress: (text, k) => ipcRenderer.invoke('gamecache:prebake-progress', String(text || '').slice(0, 80), Number(k) || 0),
     keepAwake: on => ipcRenderer.invoke('game:keep-awake', !!on),
+    // what the player is doing, shown on their Discord profile under "Playing <game>" (short text; sent at most every 15 s)
+    setActivity: a => ipcRenderer.invoke('game:activity', a && typeof a === 'object' ? { details: String(a.details ?? '').slice(0, 128), state: String(a.state ?? '').slice(0, 128), partySize: +a.partySize || 0, partyMax: +a.partyMax || 0 } : null),
   });
 } catch {}
 for (const [k, v] of Object.entries(env.globals || {})) {

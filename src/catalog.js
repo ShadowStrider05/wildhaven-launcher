@@ -24,6 +24,15 @@ function image(v) {
   return null;
 }
 
+// Discord Rich Presence for a game: its Discord application (the name Discord shows after "Playing") and picture
+function cleanDiscord(d) {
+  if (!d || typeof d !== 'object') return null;
+  const appId = /^\d{15,22}$/.test(String(d.appId || '')) ? String(d.appId) : null;
+  const largeImage = typeof d.largeImage === 'string' && (/^[a-z0-9_-]{1,32}$/.test(d.largeImage) ? d.largeImage : httpsUrl(d.largeImage)) || null;
+  const largeText = str(d.largeText, 60);
+  return appId || largeImage ? { appId, largeImage, largeText } : null;
+}
+
 function cleanGame(g) {
   if (!g || typeof g !== 'object' || !ID_RE.test(g.id || '')) return null;
   const out = {
@@ -36,6 +45,7 @@ function cleanGame(g) {
     cover: image(g.cover),
     icon: image(g.icon),
     needsInternet: !!g.needsInternet,
+    discord: cleanDiscord(g.discord),
     hidden: !!g.hidden,
   };
   if (g.type === 'web') {

@@ -14,6 +14,11 @@ const { cleanCatalog, cleanNews, httpsUrl } = require('./catalog');
 const { Installer } = require('./installer');
 const { Api } = require('./api');
 const config = require('./config.json');
+const { Presence } = require('./discord');
+// Discord status ("Playing Copper Crater"): switched on per game by a Discord Application ID in the catalog, or for all games in config.json
+const presence = new Presence(config.discordAppId || null);
+const ASSET_BASE = String(config.catalogUrl || '').replace(/\/[^/]*$/, '');
+const iconUrl = game => (game.icon && game.icon.startsWith('asset:') ? (ASSET_BASE ? ASSET_BASE + '/' + game.icon.slice(6) : null) : game.icon || null);
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'assets', 'icon-512.png');
@@ -48,7 +53,7 @@ const running = new Map();      // game id -> its BrowserWindow
 const gameContents = new Map(); // webContents id -> { id, prebake } for every game window, shown or hidden
 let catalog = { games: [] };
 let news = { items: [] };
-let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, gameShortcuts: true, gpuBlocklistOverride: true, libraryDir: null, lastBuild: {} };
+let settings = { fullscreen: true, minimizeOnPlay: true, autoUpdateGames: true, discordPresence: true, gameShortcuts: true, gpuBlocklistOverride: true, libraryDir: null, lastBuild: {} };
 let account = null;             // { token, user } or { guest: true, user: { name } }
 let launcherUpdate = { state: 'idle' };
 let installer, api;
@@ -264,6 +269,7 @@ async function play(id) {
   gw.once('ready-to-show', () => gw.show());
   gw.on('page-title-updated', e => e.preventDefault());
   gw.on('closed', async () => {
+    presence.stop(id);
     running.delete(id);
     installer.inUse.delete(id);
     installer.prune(id).catch(() => {});
@@ -277,6 +283,7 @@ async function play(id) {
     const b = await webBuild(game);
     if (b) { settings.lastBuild[id] = b; saveSettings(); }
   }
+  presence.start({ ...game, iconUrl: iconUrl(game) });
   await gw.loadURL(startUrl).catch(err => { if (!gw.isDestroyed()) gw.loadURL('data:text/html,' + encodeURIComponent(offlinePage(game, err))); });
   if (settings.minimizeOnPlay && win && !win.isDestroyed()) win.minimize();
   send('game:started', id);
@@ -360,6 +367,12 @@ ipcMain.handle('gamecache:list', async e => {
 ipcMain.handle('gamecache:size', async e => { const g = gameFor(e); return g ? (await cacheSize(g.id)).bytes : 0; });
 // keep the PC awake (no sleep, no throttling) while a game asks, such as while it hosts a match
 const awake = new Map(); // webContents id -> powerSaveBlocker id
+// the game says what the player is doing, for Discord: { details: 'Frontline · Calder Basin', state: 'In a match' }
+ipcMain.handle('game:activity', (e, report) => {
+  const g = gameFor(e); if (!g || g.prebake) return false;
+  presence.report(g.id, report);
+  return true;
+});
 ipcMain.handle('game:keep-awake', (e, on) => {
   const g = gameFor(e); if (!g) return false;
   const was = awake.get(e.sender.id);
@@ -531,7 +544,7 @@ function registerIpc() {
     await session.fromPartition(gamePartition(String(id))).clearStorageData();
     return true;
   });
-  handle('settings:get', () => ({ fullscreen: settings.fullscreen, minimizeOnPlay: settings.minimizeOnPlay, autoUpdateGames: settings.autoUpdateGames, gameShortcuts: settings.gameShortcuts, gpuBlocklistOverride: settings.gpuBlocklistOverride !== false, gpuNeedsRestart: (settings.gpuBlocklistOverride !== false) !== (bootSettings.gpuBlocklistOverride !== false), libraryDir: libraryDir(), windows: process.platform === 'win32', pc: pcInfo() }));
+  handle('settings:get', () => ({ discordPresence: settings.discordPresence !== false, fullscreen: settings.fullscreen, minimizeOnPlay: settings.minimizeOnPlay, autoUpdateGames: settings.autoUpdateGames, gameShortcuts: settings.gameShortcuts, gpuBlocklistOverride: settings.gpuBlocklistOverride !== false, gpuNeedsRestart: (settings.gpuBlocklistOverride !== false) !== (bootSettings.gpuBlocklistOverride !== false), libraryDir: libraryDir(), windows: process.platform === 'win32', pc: pcInfo() }));
   handle('cache:list', async () => {
     const out = [];
     for (const g of catalog.games) if (g.type === 'package' && (await installer.installed(g.id))) out.push({ id: g.id, name: g.name, ...(await cacheSize(g.id)) });
@@ -548,6 +561,7 @@ function registerIpc() {
   handle('cache:rebuild', id => { const g = gameById(String(id)); if (g?.prebake && !running.has(g.id)) prebake(g); return true; });
   handle('settings:set', s => {
     if (typeof s?.gameShortcuts === 'boolean') settings.gameShortcuts = s.gameShortcuts;
+    if (typeof s?.discordPresence === 'boolean') { settings.discordPresence = s.discordPresence; presence.setEnabled(s.discordPresence); }
     if (typeof s?.gpuBlocklistOverride === 'boolean') settings.gpuBlocklistOverride = s.gpuBlocklistOverride;
     if (typeof s?.autoUpdateGames === 'boolean') { settings.autoUpdateGames = s.autoUpdateGames; if (s.autoUpdateGames) checkAllGameUpdates(); }
     if (typeof s?.fullscreen === 'boolean') settings.fullscreen = s.fullscreen;
@@ -636,6 +650,7 @@ app.whenReady().then(async () => {
 
   settings = { ...settings, ...(await readJson(userFile('settings.json'), {})) };
   settings.lastBuild ||= {};
+  presence.enabled = settings.discordPresence !== false;
   installer = new Installer(path.join(app.getPath('userData'), 'games'), (url, opts) => net.fetch(url, opts), { library: libraryDir, folderName });
   api = new Api(process.env.WHG_API || config.apiBase, (url, opts) => net.fetch(url, opts));
   registerIpc();
