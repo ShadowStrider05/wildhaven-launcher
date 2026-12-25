@@ -27,8 +27,9 @@ function fakeDiscord(sockPath) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test('shows the game on Discord, then what the game reports, and clears it on close', async t => {
-  const sock = path.join(os.tmpdir(), `whg-discord-${process.pid}.sock`);
-  try { fs.unlinkSync(sock); } catch {}
+  // Windows uses named pipes, like the real Discord app; elsewhere a socket file
+  const sock = process.platform === 'win32' ? `\\\\?\\pipe\\whg-discord-test-${process.pid}` : path.join(os.tmpdir(), `whg-discord-${process.pid}.sock`);
+  if (process.platform !== 'win32') { try { fs.unlinkSync(sock); } catch {} }
   process.env.WHG_DISCORD_PIPE = sock;
   const { server, got } = await fakeDiscord(sock);
   const { Presence } = require('../src/discord');
