@@ -71,3 +71,12 @@ test('a native game from a build manifest is accepted; a bad exe name is not', (
   assert.equal(c.games[0].launch, 'exe');
   assert.equal(c.games[0].package.manifest, 'https://x.pages.dev/manifest.json');
 });
+
+test('a game can have a wide banner beside its 3:4 cover', () => {
+  const { cleanCatalog } = require('../src/catalog');
+  const c = cleanCatalog(JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/catalog.json'))));
+  const ow = c.games.find(x => x.id === 'open-world');
+  assert.equal(ow.cover, 'asset:covers/open-world.jpg');
+  assert.equal(ow.banner, 'asset:covers/open-world-wide.jpg');
+  assert.equal(c.games.find(x => x.id === 'copper-crater').banner, null);
+});

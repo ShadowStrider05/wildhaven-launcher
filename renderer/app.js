@@ -119,7 +119,7 @@ async function renderLibrary() {
   v.replaceChildren();
   if (!GAMES.length) { v.append(el('p', { class: 'empty', text: 'No games in the library yet.' })); return; }
   const feat = GAMES[0];
-  v.append(el('div', { class: 'hero', style: bg(feat.cover) },
+  v.append(el('div', { class: 'hero', style: bg(feat.banner || feat.cover) },
     el('div', { class: 'in' },
       el('div', { class: 'tag', text: feat.developer || INFO.studio }),
       el('h1', { text: feat.name }),
@@ -145,7 +145,7 @@ async function openGame(game) {
   const gameNews = NEWS.filter(n => n.game === game.id).slice(0, 4);
   const s = await whg.status(game.id);
   v.append(
-    el('div', { class: 'hero', style: bg(game.cover) },
+    el('div', { class: 'hero', style: bg(game.banner || game.cover) },
       el('div', { class: 'in' }, el('div', { class: 'tag', text: game.developer || INFO.studio }), el('h1', { text: game.name }),
         el('p', { text: game.tagline }), await mountPlay(game))),
     el('div', { class: 'cols' },

@@ -52,7 +52,8 @@
       "launch": "exe",
       "entry": "WHGOpenWorld.exe",
       "manifestUrl": "https://whg-open-world.pages.dev/manifest.json",
-      "size": 200000000
+      "size": 200000000,
+      "banner": "covers/open-world-wide.jpg"
     }
   ]
 }

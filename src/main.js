@@ -550,7 +550,7 @@ function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), studio: config.studio, accounts: api.enabled, google: !!authCfg.google, platform: process.platform }));
   handle('library:get', async () => {
     const assetUrl = v => (v && v.startsWith('asset:') ? 'app://launcher/assets/' + v.slice(6) : v);
-    return catalog.games.filter(g => !g.hidden).map(g => ({ ...g, cover: assetUrl(g.cover), icon: assetUrl(g.icon) }));
+    return catalog.games.filter(g => !g.hidden).map(g => ({ ...g, cover: assetUrl(g.cover), banner: assetUrl(g.banner), icon: assetUrl(g.icon) }));
   });
   handle('library:refresh', async () => { await loadLibrary(); return true; });
   handle('news:get', () => news.items);

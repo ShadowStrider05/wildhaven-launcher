@@ -45,6 +45,8 @@ function cleanGame(g) {
     description: str(g.description, 2000),
     tags: Array.isArray(g.tags) ? g.tags.filter(t => typeof t === 'string').slice(0, 8).map(t => t.slice(0, 20)) : [],
     cover: image(g.cover),
+    // a wide picture for the game page and the library's top banner; the cover (3:4) stays the library tile
+    banner: image(g.banner),
     icon: image(g.icon),
     needsInternet: !!g.needsInternet,
     discord: cleanDiscord(g.discord),
