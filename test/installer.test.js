@@ -90,3 +90,35 @@ test('a GitHub game installs from the repo zip, takes its version from version.j
   assert.ok(!fs.existsSync(path.join(tmp, 'games', 'cc', '100')));
   assert.ok(fs.existsSync(path.join(tmp, 'games', 'cc', 'cache', 'map.bin')), 'prepared data is kept');
 });
+
+test('a native game installs from a manifest of parts and updates when the manifest changes', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'whg-'));
+  const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+  const zip = makeZip(path.join(tmp, 'g.zip'), { 'Game.exe': 'MZ fake program', 'Game.pck': 'data'.repeat(500) });
+  // split into three parts like the build does
+  const cut = [0, 700, 1400, zip.length];
+  const parts = [];
+  const files = {};
+  for (let i = 0; i < 3; i++) {
+    const b = zip.subarray(cut[i], cut[i + 1]);
+    parts.push({ file: `game.zip.00${i}`, size: b.length, sha256: sha(b) });
+    files[`https://cdn.example/game.zip.00${i}`] = b;
+  }
+  const manifest = { v: 1, version: '0.1.7', exe: 'Game.exe', size: zip.length, sha256: sha(zip), parts };
+  files['https://cdn.example/manifest.json'] = Buffer.from(JSON.stringify(manifest));
+  const inst = new Installer(path.join(tmp, 'games'), fakeFetch(files));
+  const g = { id: 'native', name: 'Native', type: 'package', launch: 'exe', entry: 'Game.exe', package: { manifest: 'https://cdn.example/manifest.json', sha256: null, root: '' } };
+  const r = await inst.install(g);
+  assert.equal(r.version, '0.1.7');
+  const got = await inst.installed('native');
+  assert.equal(got.entry, 'Game.exe');
+  assert.equal(fs.readFileSync(path.join(inst.dir('native'), '0.1.7', 'Game.exe'), 'utf8'), 'MZ fake program');
+  assert.equal((await inst.status(g, '0.1.8')).state, 'update');
+
+  // a part that has been tampered with is refused and the installed copy stays
+  files['https://cdn.example/game.zip.001'] = Buffer.from('x'.repeat(700));
+  manifest.version = '0.1.8';
+  files['https://cdn.example/manifest.json'] = Buffer.from(JSON.stringify(manifest));
+  await assert.rejects(inst.install(g), /SHA-256/);
+  assert.equal((await inst.installed('native')).version, '0.1.7');
+});

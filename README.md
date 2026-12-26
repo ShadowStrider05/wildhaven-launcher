@@ -116,6 +116,12 @@ The catalog (`assets/catalog.json`) lists each game. Installable games are `"typ
   `versionUrl` (the live site) to see when there's a new build. No zips to make.
 - **Zip**: `"version": "1.0.0", "package": { "url": "https://…/game.zip", "sha256": "…" }` for games that ship as a zip.
   The download is checked against the SHA-256 (`certutil -hashfile game.zip SHA256`).
+- **Build manifest** (native games such as the Godot open world): `"manifestUrl": "https://…/manifest.json"` with
+  `"launch": "exe"` and `"entry": "Game.exe"`. The manifest is `{ version, sha256, size, parts: [{ file, sha256, size }] }`;
+  the parts sit next to it and are joined into one zip (Cloudflare Pages allows 25 MB a file). Every part and the whole
+  zip are checked. A new `version` in the manifest is an update. The game's own build (GitHub Actions in its private
+  repo) writes the manifest, so nothing in this repo changes per build. With `"launch": "exe"` the launcher starts the
+  program from its install folder instead of opening a game window, and treats the game as running until it exits.
 
 Installed games run from disk in their own window (fullscreen by default, **F11** to switch, **F5** to reload), with
 their own saved settings. `globals` in the catalog are handed to the game before it starts, such as Copper Crater's

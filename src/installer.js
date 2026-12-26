@@ -19,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
 const { Readable, Transform } = require('stream');
+const { once } = require('events');
 const yauzl = require('yauzl');
 
 const MAX_FILES = 20000;
@@ -71,7 +72,13 @@ class Installer {
     const tmpDir = path.join(gdir, `unpacking-${stamp}`);
     try {
       await fsp.mkdir(gdir, { recursive: true });
-      await this.download(game.package, zipPath, ac.signal, onProgress);
+      let manifest = null;
+      if (game.package.manifest) {
+        manifest = await this.manifest(game.package.manifest, ac.signal);
+        await this.downloadParts(game.package.manifest, manifest, zipPath, ac.signal, onProgress);
+      } else {
+        await this.download(game.package, zipPath, ac.signal, onProgress);
+      }
       onProgress({ phase: 'unpacking', done: 0, total: 0 });
       await unzip(zipPath, tmpDir, n => onProgress({ phase: 'unpacking', done: n, total: 0 }));
 
@@ -82,7 +89,7 @@ class Installer {
       if (game.package.root) base = path.join(base, game.package.root);
       if (!base.startsWith(tmpDir) || !fs.existsSync(path.join(base, game.entry))) throw new Error(`The download has no ${game.entry}`);
 
-      let version = game.version;
+      let version = manifest ? manifest.version : game.version;
       if (!version) {
         try { version = String(JSON.parse(await fsp.readFile(path.join(base, game.versionFile), 'utf8'))[game.versionKey]); } catch {}
         if (!VER_RE.test(version || '')) version = 'v' + stamp;
@@ -148,6 +155,47 @@ class Installer {
     await pipeline(Readable.fromWeb(r.body), meter, fs.createWriteStream(dest), { signal });
     onProgress({ phase: 'downloading', done, total: total || done });
     if (pkg.sha256 && hash.digest('hex') !== pkg.sha256) throw new Error('The download did not match the catalog (SHA-256 check failed)');
+  }
+
+  // a game's build manifest: { version, sha256, size, parts: [{ file, sha256, size }] }
+  async manifest(url, signal) {
+    const r = await this.fetch(url, { signal, cache: 'no-store' });
+    if (!r.ok) throw new Error(`Could not read the game's build list (${r.status})`);
+    const m = await r.json();
+    if (!m || !VER_RE.test(String(m.version || '')) || !/^[a-f0-9]{64}$/.test(String(m.sha256 || '')) || !Array.isArray(m.parts) || !m.parts.length || m.parts.length > 400) throw new Error('The game\'s build list is not valid');
+    for (const p of m.parts) {
+      if (!p || !/^[A-Za-z0-9._-]{1,80}$/.test(String(p.file || '')) || !/^[a-f0-9]{64}$/.test(String(p.sha256 || ''))) throw new Error('The game\'s build list is not valid');
+    }
+    return { version: String(m.version), sha256: m.sha256, size: +m.size || 0, parts: m.parts.map(p => ({ file: p.file, sha256: p.sha256, size: +p.size || 0 })) };
+  }
+
+  // fetch every part in order into one zip, checking each part and then the whole file
+  async downloadParts(manifestUrl, m, dest, signal, onProgress) {
+    const total = m.size || m.parts.reduce((a, p) => a + p.size, 0);
+    const whole = crypto.createHash('sha256');
+    const out = fs.createWriteStream(dest);
+    let done = 0, last = 0;
+    try {
+      for (const p of m.parts) {
+        const url = new URL(p.file, manifestUrl).href;
+        if (!url.startsWith('https:')) throw new Error('Game downloads must use https');
+        const r = await this.fetch(url, { signal, redirect: 'follow' });
+        if (!r.ok || !r.body) throw new Error(`Download failed (${r.status})`);
+        const h = crypto.createHash('sha256');
+        for await (const chunk of Readable.fromWeb(r.body)) {
+          if (signal.aborted) throw new Error('Cancelled');
+          h.update(chunk); whole.update(chunk); done += chunk.length;
+          if (!out.write(chunk)) await once(out, 'drain');
+          const now = Date.now();
+          if (now - last > 150) { last = now; onProgress({ phase: 'downloading', done, total }); }
+        }
+        if (h.digest('hex') !== p.sha256) throw new Error('A download part did not match the build list (SHA-256 check failed)');
+      }
+    } finally {
+      await new Promise(res => out.end(res));
+    }
+    onProgress({ phase: 'downloading', done, total: total || done });
+    if (whole.digest('hex') !== m.sha256) throw new Error('The download did not match the build list (SHA-256 check failed)');
   }
 
   // the file a game asks for, as a path on disk, or null if it is outside the game's folder.

@@ -6,7 +6,9 @@
 //   "web"     the game lives on a website and keeps itself up to date (Copper Crater). The launcher opens it in
 //             its own game window, with a saved profile so settings, key bindings and the browser cache stay.
 //   "package" the launcher downloads a zip, checks its SHA-256, unpacks it and runs it from disk. Updates are a
-//             new "version" and package in the catalog.
+//             new "version" and package in the catalog, a push to the game's GitHub repository, or a new build in
+//             the game's manifest ("manifestUrl"). With "launch": "exe" the entry is a Windows program (a Godot
+//             game, say) that the launcher starts instead of opening a game window.
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const SHA_RE = /^[a-f0-9]{64}$/;
@@ -58,7 +60,19 @@ function cleanGame(g) {
     // prebake: after each install or update the launcher opens the game hidden, once, to prepare data such as built maps
     const common = { type: 'package', entry, size: Number.isFinite(+g.size) ? +g.size : 0, globals: cleanGlobals(g.globals), webUrl: httpsUrl(g.webUrl), prebake: g.prebake === true, prebakeMinutes: Number.isFinite(+g.prebakeMinutes) ? Math.min(180, Math.max(1, +g.prebakeMinutes)) : 20 };
     const src = g.source || {};
-    if (src.github) {
+    // a native game (a Windows .exe) instead of a web page: the launcher starts the program itself
+    if (g.launch === 'exe') {
+      if (!/^[A-Za-z0-9 _.-]{1,80}\.exe$/i.test(entry)) return null;
+      common.launch = 'exe';
+    }
+    if (g.manifestUrl) {
+      // the game's builds come from a manifest: { version, sha256, size, parts: [{ file, sha256, size }] }; the
+      // parts sit next to it and are joined into one zip (hosts like Cloudflare Pages cap a file at 25 MB)
+      const manifest = httpsUrl(g.manifestUrl);
+      if (!manifest) return null;
+      Object.assign(out, common, { package: { manifest, sha256: null, root: '' } });
+      if (!out.size && Number.isFinite(+g.size)) out.size = +g.size;
+    } else if (src.github) {
       // the game's files straight from a public GitHub repository: every push the site gets, players get too.
       // The version is read from versionUrl (the live site) and from the same file inside the download.
       const versionUrl = httpsUrl(g.versionUrl);

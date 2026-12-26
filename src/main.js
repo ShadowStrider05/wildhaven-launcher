@@ -97,6 +97,9 @@ async function webBuild(game) {
 // the newest version of a game: the catalog's for a zip, the live site's version file for a GitHub game
 async function latestVersion(game) {
   if (game.type !== 'package') return null;
+  if (game.package && game.package.manifest) {
+    try { return (await installer.manifest(game.package.manifest)).version; } catch { return null; }
+  }
   return game.version || (await webBuild(game));
 }
 
@@ -216,6 +219,7 @@ async function play(id) {
   if (!game) throw new Error('Unknown game');
   if (running.has(id)) { const w = running.get(id); if (w.isMinimized()) w.restore(); w.focus(); return; }
 
+  if (game.launch === 'exe') return playNative(game);
   const partition = gamePartition(id);
   const ses = session.fromPartition(partition);
   let startUrl, origin, globals = {};
@@ -285,6 +289,40 @@ async function play(id) {
   }
   presence.start({ ...game, iconUrl: iconUrl(game) });
   await gw.loadURL(startUrl).catch(err => { if (!gw.isDestroyed()) gw.loadURL('data:text/html,' + encodeURIComponent(offlinePage(game, err))); });
+  if (settings.minimizeOnPlay && win && !win.isDestroyed()) win.minimize();
+  send('game:started', id);
+}
+
+// a native game (Windows .exe, e.g. a Godot game): start the program from its install folder and treat it as
+// running until it exits, so updates wait and Discord shows it
+async function playNative(game) {
+  const id = game.id;
+  const inst = await installer.installed(id);
+  if (!inst) throw new Error('Install the game first');
+  const dir = path.join(installer.dir(id), inst.version);
+  const exe = path.resolve(dir, inst.entry || game.entry);
+  if (!exe.startsWith(dir + path.sep) || !fs.existsSync(exe)) throw new Error('The game files are missing; reinstall the game');
+  const { spawn } = require('child_process');
+  const args = settings.fullscreen ? ['--fullscreen'] : [];
+  const child = spawn(exe, args, { cwd: dir, detached: false, stdio: 'ignore', windowsHide: false });
+  const handle = { native: true, isMinimized: () => false, restore() {}, focus() {} };
+  running.set(id, handle);
+  installer.inUse.add(id);
+  if (prebakeRuns.has(id)) prebakeRuns.get(id).cancel();
+  presence.start({ ...game, iconUrl: iconUrl(game) });
+  let ended = false;
+  const done = () => {
+    if (ended) return; ended = true;
+    presence.stop(id);
+    running.delete(id);
+    installer.inUse.delete(id);
+    installer.prune(id).catch(() => {});
+    send('game:closed', id);
+    if (win && !win.isDestroyed() && !startedFromShortcut) { if (win.isMinimized()) win.restore(); win.show(); }
+    startedFromShortcut = false;
+  };
+  child.on('exit', done);
+  child.on('error', err => { done(); dialog.showErrorBox(game.name, `The game could not start: ${err.message}`); });
   if (settings.minimizeOnPlay && win && !win.isDestroyed()) win.minimize();
   send('game:started', id);
 }

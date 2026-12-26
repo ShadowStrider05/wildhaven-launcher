@@ -6,9 +6,12 @@ const { cleanCatalog, cleanNews } = require('../src/catalog');
 
 test('the bundled catalog has Copper Crater as an installable game from its GitHub repo', () => {
   const c = cleanCatalog(JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/catalog.json'))));
-  assert.equal(c.games.length, 1);
-  const g = c.games[0];
-  assert.equal(g.id, 'copper-crater');
+  assert.equal(c.games.length, 2);
+  const g = c.games.find(x => x.id === 'copper-crater');
+  assert.ok(g);
+  const ow = c.games.find(x => x.id === 'open-world');
+  assert.equal(ow.launch, 'exe');
+  assert.equal(ow.package.manifest, 'https://whg-open-world.pages.dev/manifest.json');
   assert.equal(g.type, 'package');
   assert.equal(g.package.url, 'https://codeload.github.com/ShadowStrider05/copper-crater/zip/refs/heads/main');
   assert.equal(g.package.root, 'public');
@@ -55,4 +58,16 @@ test('patch notes keep their tag, build and time, newest first', () => {
   assert.deepEqual(items.map(n => n.id), ['p2', 'p1', 'bad', 'old']);
   assert.equal(items[0].tag, 'patch'); assert.equal(items[0].build, '17981'); assert.equal(items[0].time, '2026-12-24T03:07:00.000Z');
   assert.equal(items[2].time, '');
+});
+
+test('a native game from a build manifest is accepted; a bad exe name is not', () => {
+  const { cleanCatalog } = require('../src/catalog');
+  const c = cleanCatalog({ v: 1, games: [
+    { id: 'open-world', name: 'Open World', type: 'package', launch: 'exe', entry: 'WHGOpenWorld.exe', manifestUrl: 'https://x.pages.dev/manifest.json' },
+    { id: 'bad-exe', name: 'Bad', type: 'package', launch: 'exe', entry: '../evil.exe', manifestUrl: 'https://x.pages.dev/manifest.json' },
+    { id: 'bad-url', name: 'Bad', type: 'package', launch: 'exe', entry: 'Game.exe', manifestUrl: 'http://x/manifest.json' },
+  ] });
+  assert.deepEqual(c.games.map(g => g.id), ['open-world']);
+  assert.equal(c.games[0].launch, 'exe');
+  assert.equal(c.games[0].package.manifest, 'https://x.pages.dev/manifest.json');
 });
