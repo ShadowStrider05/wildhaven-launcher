@@ -38,21 +38,21 @@
     },
     {
       "id": "open-world",
-      "name": "Untitled Open World",
-      "tagline": "Early test: the first stretch of WildHavenGames' next open world, built in a new engine",
+      "name": "No Jurisdiction (Pre Release)",
+      "tagline": "Pre release: the first stretch of the studio's open-world shooter, built in a new engine",
       "developer": "WildHavenGames Studio",
       "tags": [
         "Open world",
-        "Early test"
+        "Pre release"
       ],
-      "description": "A first look at the studio's next game, built in Godot with real lighting, shadows and physics. Walk a 4 km valley with mountains, a river and forest, with 16 km of mountains on the horizon. There is nothing to fight yet: this test is for the land, trees, water and light. The working title will change.",
+      "description": "An early look at No Jurisdiction, the studio's next game, built in Godot with real lighting, shadows and physics. Walk a 4 km valley with a river, forests, a village with houses you can enter, and mountains you can climb on roads and switchback trails, with 16 km of peaks on the horizon. There is nothing to fight yet: this pre release is for the land, buildings, water and light.",
       "cover": "covers/open-world.jpg",
       "icon": "covers/open-world-icon.png",
       "type": "package",
       "launch": "exe",
       "entry": "WHGOpenWorld.exe",
       "manifestUrl": "https://whg-open-world.pages.dev/manifest.json",
-      "size": 190000000
+      "size": 200000000
     }
   ]
 }
