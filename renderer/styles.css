@@ -11,7 +11,7 @@ h1,h2,h3{font-family:var(--head);font-weight:700;letter-spacing:.02em;margin:0}
 .titlebar{height:38px;display:flex;align-items:center;padding:0 14px;-webkit-app-region:drag;border-bottom:1px solid #000;background:var(--bg)}
 .brand{display:flex;align-items:center;gap:8px;font-family:var(--head)}
 .brand img{width:24px;height:24px;border-radius:50%}
-.brand span{font-weight:700;font-size:17px;letter-spacing:.14em}.brand small{color:var(--cu2);letter-spacing:.3em;font-size:11px;margin-top:2px}
+.brand span{font-weight:700;font-size:17px;letter-spacing:.14em}.brand small{color:var(--cu2);letter-spacing:.24em;font-size:13px;font-weight:600;margin-top:2px}
 
 .shell{display:flex;height:calc(100% - 38px)}
 .side{width:220px;flex:none;background:var(--bg2);border-right:1px solid #000;padding:14px 10px;display:flex;flex-direction:column;gap:4px}

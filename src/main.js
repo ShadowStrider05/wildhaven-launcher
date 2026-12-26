@@ -309,7 +309,7 @@ async function playNative(game) {
   running.set(id, handle);
   installer.inUse.add(id);
   if (prebakeRuns.has(id)) prebakeRuns.get(id).cancel();
-  presence.start({ ...game, iconUrl: iconUrl(game) });
+  presence.start({ ...game, iconUrl: iconUrl(game) }, child.pid || process.pid); // Discord ties the status to the game's own process
   let ended = false;
   const done = () => {
     if (ended) return; ended = true;
@@ -636,7 +636,7 @@ function registerIpc() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 780, minWidth: 980, minHeight: 620, show: false,
-    backgroundColor: '#14130f', title: 'WildHavenGames', icon: ICON,
+    backgroundColor: '#14130f', title: 'WildHavenGames Launcher', icon: ICON,
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#14130f', symbolColor: '#efe8d8', height: 38 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },

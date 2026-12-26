@@ -75,9 +75,9 @@ class Connection {
     }
   }
 
-  setActivity(activity) {
+  setActivity(activity, pid = process.pid) {
     if (!this.ready || !this.sock) return false;
-    this.sock.write(encode(OP_FRAME, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity: activity || undefined }, nonce: `${Date.now()}-${Math.random().toString(36).slice(2)}` }));
+    this.sock.write(encode(OP_FRAME, { cmd: 'SET_ACTIVITY', args: { pid, activity: activity || undefined }, nonce: `${Date.now()}-${Math.random().toString(36).slice(2)}` }));
     return true;
   }
 
@@ -100,8 +100,10 @@ function buildActivity(game, report, startedAt) {
   const d = game.discord || {};
   const r = cleanReport(report);
   const a = { timestamps: { start: Math.floor(startedAt / 1000) }, instance: false };
-  if (r.details && r.details.length >= 2) a.details = r.details;
-  if (r.state && r.state.length >= 2) a.state = r.state;
+  // what the game reported, or the catalog's lines for games that report nothing (such as a native .exe)
+  const details = r.details || clip(d.details), state = r.state || clip(d.state);
+  if (details && details.length >= 2) a.details = details;
+  if (state && state.length >= 2) a.state = state;
   if (r.party) a.party = { size: r.party };
   const large = d.largeImage || game.iconUrl;
   if (large) a.assets = { large_image: large, large_text: clip(d.largeText || game.name) };
@@ -114,8 +116,9 @@ class Presence {
 
   appIdFor(game) { const id = (game && game.discord && game.discord.appId) || this.defaultAppId; return /^\d{15,22}$/.test(String(id || '')) ? String(id) : null; }
 
-  start(game) {
-    this.current = { game, report: {}, startedAt: Date.now() };
+  // pid: the process Discord ties the status to (a native game's own process; by default the launcher)
+  start(game, pid = process.pid) {
+    this.current = { game, report: {}, startedAt: Date.now(), pid };
     this.push(true);
   }
   report(gameId, report) {
@@ -125,10 +128,11 @@ class Presence {
   }
   stop(gameId) {
     if (!this.current || (gameId && this.current.game.id !== gameId)) return;
+    const cur = this.current;
     this.current = null;
     clearTimeout(this.timer); this.timer = null;
     clearTimeout(this.retry); this.retry = null;
-    if (this.conn) { this.conn.setActivity(null); const c = this.conn; this.conn = null; setTimeout(() => c.close(), 500); }
+    if (this.conn) { this.conn.setActivity(null, cur ? cur.pid : process.pid); const c = this.conn; this.conn = null; setTimeout(() => c.close(), 500); }
   }
   setEnabled(on) { this.enabled = !!on; if (!on && this.conn) { this.conn.setActivity(null); this.conn.close(); this.conn = null; } else if (on) this.push(true); }
 
@@ -151,7 +155,7 @@ class Presence {
       if (!ok) { this.conn = null; clearTimeout(this.retry); this.retry = setTimeout(() => this.push(true), 60000); return; } // Discord not open: try again in a minute
       if (!this.current || this.current.game !== game) return;
     }
-    this.conn.setActivity(buildActivity(game, this.current.report, this.current.startedAt));
+    this.conn.setActivity(buildActivity(game, this.current.report, this.current.startedAt), this.current.pid);
     this.lastSent = Date.now();
   }
 }

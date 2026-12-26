@@ -74,3 +74,14 @@ test('reports from the game are trimmed', () => {
   assert.equal(a.details, undefined); // Discord needs at least 2 characters
   assert.equal(a.assets.large_image, 'logo');
 });
+
+test('a native game: its own process, and the catalog lines when it reports nothing', () => {
+  const { buildActivity } = require('../src/discord');
+  const a = buildActivity({ name: 'No Jurisdiction', discord: { details: 'Exploring the open world', state: 'Pre release' } }, {}, 1000);
+  assert.equal(a.details, 'Exploring the open world'); assert.equal(a.state, 'Pre release');
+  const b = buildActivity({ name: 'G', discord: { details: 'Default' } }, { details: 'Reported' }, 1000);
+  assert.equal(b.details, 'Reported');
+  const { Presence } = require('../src/discord');
+  const p = new Presence(null); p.enabled = false; p.start({ id: 'x', name: 'X' }, 4242);
+  assert.equal(p.current.pid, 4242);
+});

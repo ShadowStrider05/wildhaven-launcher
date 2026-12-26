@@ -50,8 +50,9 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "WildHavenGames",
-      "artifactName": "WildHavenGames-Setup.${ext}"
+      "shortcutName": "WildHavenGames Launcher",
+      "artifactName": "WildHavenGames-Setup.${ext}",
+      "uninstallDisplayName": "WildHavenGames Launcher"
     },
     "portable": {
       "artifactName": "WildHavenGames-Portable.${ext}"
@@ -65,5 +66,6 @@
       }
     ],
     "afterPack": "build/after-pack.js"
-  }
+  },
+  "displayName": "WildHavenGames Launcher"
 }

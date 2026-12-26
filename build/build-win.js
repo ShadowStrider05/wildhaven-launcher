@@ -12,6 +12,18 @@ if (process.platform !== 'win32') {
 }
 
 const builder = require('electron-builder');
+
+// show the launcher as "WildHavenGames Launcher" in Windows (Task Manager, Discord's list of programs), apart from
+// the games it runs, without renaming the .exe or its data folder (which would lose players' settings and saves)
+const { WinPackager } = require('app-builder-lib/out/winPackager');
+const { stampName } = require('./after-pack');
+const sign = WinPackager.prototype.signAndEditResources;
+WinPackager.prototype.signAndEditResources = async function (file, ...rest) {
+  const r = await sign.call(this, file, ...rest);
+  if (/\.exe$/i.test(file) && !/uninstall|setup/i.test(path.basename(file))) await stampName(file).catch(e => console.warn('  • could not name the .exe:', e.message));
+  return r;
+};
+
 const publish = process.argv.includes('--publish') ? 'always' : 'never';
 
 builder.build({

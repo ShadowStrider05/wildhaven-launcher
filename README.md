@@ -103,6 +103,14 @@ entry; no launcher release is needed, launchers pick it up with the catalog:
 "discord": { "appId": "1585861728569135298", "largeText": "Copper Crater" }
 ```
 
+For a native game (a Windows .exe such as No Jurisdiction) the status is tied to the game's own program, and it
+can't report a mode or map, so `"details"` and `"state"` in the same `discord` entry give the lines Discord shows
+under the name (for example `"state": "Pre release"`).
+
+The launcher itself never sets a Discord status; it shows in Windows as **WildHavenGames Launcher** (window title,
+shortcuts, Task Manager), apart from the games. If Discord shows "Playing WildHavenGames" while no game is open,
+that comes from Discord's own list: remove it under Discord Settings > Registered Games.
+
 The picture is the game's catalog icon, unless `largeImage` names an image uploaded under Rich Presence > Art Assets
 in the Discord application (or another https address). The Application ID is public. No secret, token or public key
 is needed, so none goes in the launcher. `discordAppId` in `src/config.json` sets one application for every game.

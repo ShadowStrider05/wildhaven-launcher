@@ -32,7 +32,8 @@ function cleanDiscord(d) {
   const appId = /^\d{15,22}$/.test(String(d.appId || '')) ? String(d.appId) : null;
   const largeImage = typeof d.largeImage === 'string' && (/^[a-z0-9_-]{1,32}$/.test(d.largeImage) ? d.largeImage : httpsUrl(d.largeImage)) || null;
   const largeText = str(d.largeText, 60);
-  return appId || largeImage ? { appId, largeImage, largeText } : null;
+  const details = str(d.details, 128), state = str(d.state, 128); // shown when the game reports nothing itself
+  return appId || largeImage ? { appId, largeImage, largeText, details, state } : null;
 }
 
 function cleanGame(g) {
