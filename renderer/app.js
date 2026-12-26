@@ -228,7 +228,7 @@ function launcherUpdateEl() {
   }[s.state] || '';
   return el('div', { class: 'row' },
     el('div', { class: 'l' }, el('img', { src: '../assets/icon-small.png', alt: '' }),
-      el('div', {}, el('b', { text: `WildHavenGames ${INFO.version}` }), el('div', { class: 'stat', text }))),
+      el('div', {}, el("b", { text: `WildHavenGames Launcher ${INFO.version}` }), el('div', { class: 'stat', text }))),
     s.state === 'ready' ? el('button', { class: 'btn primary', text: 'Restart and update', onclick: () => whg.installUpdate() })
       : s.state === 'not-configured' ? null : el('button', { class: 'btn', text: 'Check now', disabled: s.state === 'checking' || s.state === 'downloading', onclick: async () => { LUPD = await whg.checkUpdate(); renderUpdates(); } }));
 }

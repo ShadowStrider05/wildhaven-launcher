@@ -53,7 +53,11 @@
       "entry": "WHGOpenWorld.exe",
       "manifestUrl": "https://whg-open-world.pages.dev/manifest.json",
       "size": 200000000,
-      "banner": "covers/open-world-wide.jpg"
+      "banner": "covers/open-world-wide.jpg",
+      "discord": {
+        "appId": "1586510045917618320",
+        "largeText": "No Jurisdiction Pre-Release"
+      }
     }
   ]
 }
