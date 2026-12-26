@@ -290,7 +290,7 @@ async function renderSettings() {
         el('small', { text: ACCOUNT ? (ACCOUNT.guest ? 'Playing as a guest on this PC' : `WildHavenGames account${ACCOUNT.user?.email ? ' · ' + ACCOUNT.user.email : ''}${ACCOUNT.user?.google ? ' · Google' : ''}`) : 'Sign in or play as a guest' })),
       ACCOUNT ? el('button', { class: 'btn', text: ACCOUNT.guest ? 'Stop being a guest' : 'Sign out', onclick: async () => { ACCOUNT = await whg.logout(); drawAccount(); renderSettings(); } })
         : el('button', { class: 'btn primary', text: 'Sign in', onclick: openLogin }))),
-    el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames ${INFO.version} · ${INFO.studio}` }));
+    el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames Launcher ${INFO.version} · ${INFO.studio}` }));
 }
 
 // ready-made data games keep so they load faster (built maps and the like), with a button to clear it
