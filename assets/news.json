@@ -2,6 +2,20 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612260217",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-26",
+      "time": "2026-12-26T02:17:10Z",
+      "build": "1798248547",
+      "from": "2026-12-25T16:12:31Z",
+      "title": "Fixed the big black octagon and trail of black squares that showed up whenever a rocket or missile's back end was in view",
+      "body": "• Fixed the big black octagon and trail of black squares that showed up whenever a rocket or missile's back end was in view",
+      "commits": [
+        "f93746c9e8e72cd1b02b26251ad818964c8e579c"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612252212",
       "game": "copper-crater",
       "tag": "patch",
