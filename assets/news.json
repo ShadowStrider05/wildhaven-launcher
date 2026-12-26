@@ -2,6 +2,19 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202612260713",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2026-12-26",
+      "time": "2026-12-26T07:13:11Z",
+      "from": "2026-12-25T20:17:10Z",
+      "title": "Coming back from the map or a menu no longer jerks the view (and a jet's nose) up or down when the mouse is captured again",
+      "body": "• Coming back from the map or a menu no longer jerks the view (and a jet's nose) up or down when the mouse is captured again",
+      "commits": [
+        "2729922dd6a376b29ed75dbd527c375a59fcc74a"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612260217",
       "game": "copper-crater",
       "tag": "patch",
