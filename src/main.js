@@ -487,14 +487,14 @@ async function signInWithGoogle() {
   const verifier = b64u(crypto.randomBytes(48));
   const challenge = b64u(crypto.createHash('sha256').update(verifier).digest());
   const state = b64u(crypto.randomBytes(24));
-  const page = (title, text) => `<!doctype html><meta charset="utf-8"><title>WildHavenGames</title><body style="background:#14130f;color:#efe8d8;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e39a5f">${title}</h2><p>${text}</p></div></body>`;
+  const page = (title, text) => `<!doctype html><meta charset="utf-8"><title>WildHavenGames™</title><body style="background:#14130f;color:#efe8d8;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2 style="color:#e39a5f">${title}</h2><p>${text}</p></div></body>`;
   const { code, redirectUri } = await new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       if (u.pathname !== '/callback') { res.writeHead(404).end(); return; }
       const ok = u.searchParams.get('state') === state && u.searchParams.get('code');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(ok ? page("You're signed in", 'You can close this tab and go back to WildHavenGames.') : page('Sign-in stopped', 'Nothing was changed. You can close this tab and try again in the launcher.'));
+      res.end(ok ? page("You're signed in", 'You can close this tab and go back to WildHavenGames™.') : page('Sign-in stopped', 'Nothing was changed. You can close this tab and try again in the launcher.'));
       finish(ok ? null : new Error(u.searchParams.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Google sign-in did not go through'), u.searchParams.get('code'));
     });
     const timer = setTimeout(() => finish(new Error('Google sign-in timed out. Try again.')), 5 * 60000);
@@ -636,7 +636,7 @@ function registerIpc() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 780, minWidth: 980, minHeight: 620, show: false,
-    backgroundColor: '#14130f', title: 'WildHavenGames Launcher', icon: ICON,
+    backgroundColor: '#14130f', title: 'WildHavenGames™ Launcher', icon: ICON,
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#14130f', symbolColor: '#efe8d8', height: 38 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false },

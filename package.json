@@ -2,7 +2,7 @@
   "name": "wildhavengames-launcher",
   "productName": "WildHavenGames",
   "version": "0.1.0",
-  "description": "The WildHavenGames Studio game launcher",
+  "description": "The WildHavenGames Studio™ game launcher",
   "author": "WildHavenGames Studio",
   "license": "UNLICENSED",
   "private": true,
@@ -25,7 +25,7 @@
   "build": {
     "appId": "com.wildhavengames.launcher",
     "productName": "WildHavenGames",
-    "copyright": "\u00a9 WildHavenGames Studio",
+    "copyright": "© WildHavenGames Studio™",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -50,9 +50,9 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "WildHavenGames Launcher",
+      "shortcutName": "WildHavenGames™ Launcher",
       "artifactName": "WildHavenGames-Setup.${ext}",
-      "uninstallDisplayName": "WildHavenGames Launcher"
+      "uninstallDisplayName": "WildHavenGames™ Launcher"
     },
     "portable": {
       "artifactName": "WildHavenGames-Portable.${ext}"
@@ -67,5 +67,5 @@
     ],
     "afterPack": "build/after-pack.js"
   },
-  "displayName": "WildHavenGames Launcher"
+  "displayName": "WildHavenGames™ Launcher"
 }

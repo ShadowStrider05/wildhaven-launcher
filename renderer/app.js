@@ -134,7 +134,7 @@ async function renderLibrary() {
       el('div', { class: 'meta' }, el('h3', { text: g.name }), el('small', { text: g.tags.slice(0, 3).join(' · ') }))));
   }
   grid.append(el('div', { class: 'tile soon' }, el('div', { class: 'img', text: 'MORE SOON' }),
-    el('div', { class: 'meta' }, el('h3', { text: 'Coming soon' }), el('small', { text: 'More WildHavenGames titles' }))));
+    el('div', { class: 'meta' }, el('h3', { text: 'Coming soon' }), el('small', { text: 'More WildHavenGames™ titles' }))));
   v.append(grid);
 }
 
@@ -209,7 +209,7 @@ function postEl(n) {
 }
 function renderNews() {
   const v = $('#v-news');
-  v.replaceChildren(el('div', { class: 'vhead' }, el('div', {}, el('h1', { text: 'News' }), el('p', { text: 'From WildHavenGames Studio' }))));
+  v.replaceChildren(el('div', { class: 'vhead' }, el('div', {}, el('h1', { text: 'News' }), el('p', { text: 'From WildHavenGames Studio™' }))));
   const opts = [['all', 'All'], ['patch', 'Patch notes'], ['update', 'Updates'], ...GAMES.map(g => [g.id, g.name]), ['studio', 'Studio']];
   v.append(el('div', { class: 'filters' }, opts.map(([k, label]) => el('button', { class: newsFilter === k ? 'on' : '', text: label, onclick: () => { newsFilter = k; renderNews(); } }))));
   const list = NEWS.filter(n => newsFilter === 'all' || n.tag === newsFilter || n.game === newsFilter);
@@ -228,7 +228,7 @@ function launcherUpdateEl() {
   }[s.state] || '';
   return el('div', { class: 'row' },
     el('div', { class: 'l' }, el('img', { src: '../assets/icon-small.png', alt: '' }),
-      el('div', {}, el("b", { text: `WildHavenGames Launcher ${INFO.version}` }), el('div', { class: 'stat', text }))),
+      el('div', {}, el("b", { text: `WildHavenGames™ Launcher ${INFO.version}` }), el('div', { class: 'stat', text }))),
     s.state === 'ready' ? el('button', { class: 'btn primary', text: 'Restart and update', onclick: () => whg.installUpdate() })
       : s.state === 'not-configured' ? null : el('button', { class: 'btn', text: 'Check now', disabled: s.state === 'checking' || s.state === 'downloading', onclick: async () => { LUPD = await whg.checkUpdate(); renderUpdates(); } }));
 }
@@ -287,10 +287,10 @@ async function renderSettings() {
     el('h2', { class: 'sec', style: { marginTop: '24px' }, text: 'Account' }),
     el('div', { class: 'panel' },
       el('div', { class: 'toggle' }, el('div', {}, el('b', { text: ACCOUNT ? (ACCOUNT.user?.name || ACCOUNT.user?.username) : 'Not signed in' }),
-        el('small', { text: ACCOUNT ? (ACCOUNT.guest ? 'Playing as a guest on this PC' : `WildHavenGames account${ACCOUNT.user?.email ? ' · ' + ACCOUNT.user.email : ''}${ACCOUNT.user?.google ? ' · Google' : ''}`) : 'Sign in or play as a guest' })),
+        el('small', { text: ACCOUNT ? (ACCOUNT.guest ? 'Playing as a guest on this PC' : `WildHavenGames™ account${ACCOUNT.user?.email ? ' · ' + ACCOUNT.user.email : ''}${ACCOUNT.user?.google ? ' · Google' : ''}`) : 'Sign in or play as a guest' })),
       ACCOUNT ? el('button', { class: 'btn', text: ACCOUNT.guest ? 'Stop being a guest' : 'Sign out', onclick: async () => { ACCOUNT = await whg.logout(); drawAccount(); renderSettings(); } })
         : el('button', { class: 'btn primary', text: 'Sign in', onclick: openLogin }))),
-    el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames Launcher ${INFO.version} · ${INFO.studio}` }));
+    el('p', { class: 'note', style: { marginTop: '20px' }, text: `WildHavenGames™ Launcher ${INFO.version} · ${INFO.studio}` }));
 }
 
 // ready-made data games keep so they load faster (built maps and the like), with a button to clear it
@@ -313,7 +313,7 @@ function drawAccount() {
   const name = ACCOUNT ? (ACCOUNT.user?.name || ACCOUNT.user?.username || 'Player') : null;
   $('#acctAv').textContent = name ? name[0].toUpperCase() : '?';
   $('#acctName').textContent = name || 'Sign in';
-  $('#acctSub').textContent = !ACCOUNT ? 'Play with your WildHavenGames account' : ACCOUNT.guest ? 'Guest' : 'Signed in';
+  $('#acctSub').textContent = !ACCOUNT ? 'Play with your WildHavenGames™ account' : ACCOUNT.guest ? 'Guest' : 'Signed in';
 }
 function openLogin() {
   $('#loginErr').textContent = '';

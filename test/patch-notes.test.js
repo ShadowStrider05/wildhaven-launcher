@@ -10,6 +10,8 @@ test('commit subjects are tidied for players', () => {
   assert.equal(cleanLine('Build 1798079500: Calder Basin roads join up'), 'Calder Basin roads join up');
   assert.equal(cleanLine('Maps load faster (mapcache.js, WHG.cache)'), 'Maps load faster');
   assert.equal(cleanLine('Locks: AIM-120 9 km -> 4 km.'), 'Locks: AIM-120 9 km to 4 km');
+  assert.equal(cleanLine('Discord shows it in the WildHavenGames launcher'), 'Discord shows it in the WildHavenGames\u2122 launcher');
+  assert.equal(cleanLine('WildHavenGames Studio presents'), 'WildHavenGames Studio\u2122 presents');
 });
 
 test('which commits make lines', () => {

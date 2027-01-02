@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 // the name Windows shows for the launcher (Task Manager, Discord's game list); the .exe keeps its file name
-const DISPLAY = require('../package.json').displayName || 'WildHavenGames Launcher';
+const DISPLAY = require('../package.json').displayName || 'WildHavenGames™ Launcher';
 
 exports.default = async function afterPack(ctx) {
   if (ctx.electronPlatformName !== 'win32' || process.platform === 'win32') return;
@@ -25,7 +25,7 @@ exports.default = async function afterPack(ctx) {
   vi.setFileVersion(a, b, c, 0, lang.lang);
   vi.setProductVersion(a, b, c, 0, lang.lang);
   vi.setStringValues(lang, {
-    ProductName: DISPLAY, FileDescription: DISPLAY, CompanyName: info.companyName || 'WildHavenGames Studio',
+    ProductName: DISPLAY, FileDescription: DISPLAY, CompanyName: info.companyName || 'WildHavenGames Studio™',
     LegalCopyright: info.copyright, OriginalFilename: productFilename + '.exe', InternalName: productFilename,
     FileVersion: info.version, ProductVersion: info.version,
   });

@@ -46,6 +46,8 @@ function cleanLine(text) {
   s = s.replace(/\s*->\s*/g, ' to ').replace(/\s{2,}/g, ' ').replace(/[\s;,.:-]+$/, '').trim();
   if (!s) return '';
   s = s[0].toUpperCase() + s.slice(1);
+  // the studio's names always carry the trademark sign (William, Jan 2 2027); not in web or email addresses
+  s = s.replace(/WildHavenGames Studio(?!\u2122)/g, 'WildHavenGames Studio\u2122').replace(/WildHavenGames(?!\u2122| Studio|[-.@/]\w)/g, 'WildHavenGames\u2122');
   return s.length > 200 ? s.slice(0, 197).replace(/\s+\S*$/, '') + '…' : s;
 }
 const norm = s => s.toLowerCase().replace(/^(campaign|operations|frontline)\s*:\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
