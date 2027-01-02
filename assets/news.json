@@ -2,6 +2,20 @@
   "v": 1,
   "items": [
     {
+      "id": "copper-crater-patch-202701020712",
+      "game": "copper-crater",
+      "tag": "patch",
+      "date": "2027-01-02",
+      "time": "2027-01-02T07:12:38Z",
+      "build": "1798340100",
+      "from": "2026-12-31T07:12:38Z",
+      "title": "The studio's name now shows as WildHavenGames™ and WildHavenGames Studio™",
+      "body": "• The studio's name now shows as WildHavenGames™ and WildHavenGames Studio™",
+      "commits": [
+        "716c17c26f624413b8e7f9aa688bd5bd2e224ee9"
+      ]
+    },
+    {
       "id": "copper-crater-patch-202612291712",
       "game": "copper-crater",
       "tag": "patch",
